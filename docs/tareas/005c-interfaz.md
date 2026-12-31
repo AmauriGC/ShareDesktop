@@ -97,6 +97,34 @@ El host y el receptor deben estar en la misma carpeta que la aplicación. Ese co
 - **Estado** muestra con qué se comprime y, si no es la GPU, por qué.
 - **Abrir dos veces** con los mismos datos: la segunda muestra un aviso y se cierra sola a los 8 segundos, sin tocar la configuración. No necesitó ninguna dependencia: usa un archivo bloqueado con la biblioteca estándar, que el sistema libera aunque la aplicación muera.
 
+### Ronda 1 (`005c-respuesta.md`)
+
+- Aplicado el rediseño: tarjetas en dos columnas, paneles claros u oscuros según la imagen, controles propios y avisos en una esquina.
+- **`fondo.tono`** (`imagen` al inicio, o `tema`) se guarda y se exporta. Un tema antiguo sin él se abre igual.
+- La transparencia llega a 70 %, y al elegir una imagen empieza en 45 %. El máximo está solo en `crates/settings`; la vista y la página lo leen de ahí.
+- `examples/ejemplo.rs` tiene un caso con foto, dibujada por el propio ejemplo: `?tema=mono-foto&foto=oscura`, `clara` o `detalle`.
+- La medida de la imagen en la página está anotada como excepción en `docs/ARQUITECTURA.md`.
+
+Cambios sobre el parche:
+
+- A 520 píxeles, el dibujo de las pantallas se cortaba. Ahora se reduce con la ventana.
+- A 380 píxeles, los botones de Inicio y la zona de archivos se salían. Ya caben.
+- Al cambiar de imagen muy rápido, una anterior podía llegar tarde y sustituir a la nueva. Ahora se ignora.
+
+| Qué comprobar, en la aplicación real | Resultado |
+|---|---|
+| Controles nativos | Ninguno en las seis secciones ni en los paneles que se abren |
+| Texto legible con imagen oscura, clara y muy detallada | Los siete temas, en las seis secciones, más tres con "Los del tema". Medido sobre los píxeles que quedan detrás de cada texto activo: el peor llega a 4,52:1 |
+| Lista y color con teclado | Flechas, letras, Inicio/Fin, Intro, espacio, Tab y Esc |
+| Lo desplegado | Cabe en la ventana en 36 casos, de 1180x820 a 380x480. Esc lo cierra y devuelve el foco |
+| Fluidez con la imagen más detallada | Al arrastrar transparencia, desenfoque y color: p50 16,7 ms, p95 17,3 ms, peor cuadro 17,5 ms |
+| 520 píxeles de ancho | Sin desplazamiento horizontal ni nada cortado, tampoco a 380 |
+| Elegir y soltar una imagen | Funciona. Un archivo que no es imagen se explica, y soltar fuera de la zona no hace nada |
+| Avisos | Se van a los 8 segundos; los errores se quedan |
+| Política de contenido | No bloqueó nada |
+
+La ventana de buscar archivos del sistema no se abrió: el archivo se entregó directamente al control.
+
 ### Qué quedó desactivado, con su motivo a la vista
 
 - **Pantallas**: extender, solo la otra, mover, principal, orientación y escala. Necesitan el monitor virtual. Muestra las pantallas reales, sin poder moverlas.
@@ -112,7 +140,7 @@ El host y el receptor deben estar en la misma carpeta que la aplicación. Ese co
 
 ### Complicaciones
 
-- Con el fondo de paisaje o una imagen, mucha transparencia impedía leer. Se limita sola según el tema, y Apariencia avisa cuando lo hace.
+- Con el fondo de paisaje o una imagen, mucha transparencia impedía leer. Se limita sola según lo que haya detrás, y Apariencia avisa cuando lo hace.
 - WebView2 guarda su caché en `%LOCALAPPDATA%\io.github.amaurigc.sharedesktop`, aparte de los datos de ShareDesktop.
 
 ### Coste de suavizar
@@ -133,7 +161,7 @@ A tamaño real no se toca la imagen.
 | Comprobación | Resultado |
 |---|---|
 | `cargo fmt --check` y `cargo clippy --locked --all-targets -- -D warnings` | Sin errores en Windows |
-| Todas las pruebas de `cargo test --locked` | 203 pasan en Windows |
+| Todas las pruebas de `cargo test --locked` | 204 pasan en Windows |
 | Recorrido automático en la aplicación real, con dos copias, datos temporales, imagen de prueba y solo `127.0.0.1` | Emparejar, conectar, ver el estado, cambiar calidad y frecuencia, detener y volver a conectar sin código. Sin errores en la consola |
 | Cerrar la ventana y matar el proceso mientras se comparte | No queda ningún programa |
 | Abrir la aplicación por segunda vez, y otra después de cerrar | Avisa y se cierra; la primera sigue igual. Después se abre con normalidad |

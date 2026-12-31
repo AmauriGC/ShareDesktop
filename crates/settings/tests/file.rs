@@ -48,6 +48,7 @@ fn sample() -> Settings {
             accent: Some(Color([0xf2, 0xcd, 0x8c])),
             background: Some(Background::Landscape),
             background_color: None,
+            tone: None,
             transparency: Some(20),
             blur: Some(8),
             font: Some(Font::Atkinson),

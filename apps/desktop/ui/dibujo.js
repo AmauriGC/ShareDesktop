@@ -4,7 +4,7 @@
 // animaciones. Todo texto entra con `textContent`: nada se interpreta como HTML.
 
 const SVG = 'http://www.w3.org/2000/svg';
-const EVENTOS = ['onclick', 'oninput', 'onchange', 'onsubmit', 'onkeydown'];
+const EVENTOS = ['onclick', 'oninput', 'onchange', 'onsubmit', 'onkeydown', 'onpointerdown', 'onpointermove', 'ondragover', 'ondragleave', 'ondrop'];
 
 /** Crea un elemento. `datos` admite atributos, eventos, `clase`, `estilo`, `valor` y `marcado`. */
 function h(nombre, datos, ...hijos) {

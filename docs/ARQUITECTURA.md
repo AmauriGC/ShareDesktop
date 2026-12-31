@@ -117,6 +117,7 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 - HTML, CSS y JavaScript sin herramientas de compilación, incluidos en el programa. Usa WebView2 en Windows y WebKitGTK en Linux.
 - La página solo muestra un estado y pide cambios. Las reglas y los límites están en Rust (`apps/desktop/src/app.rs`), que no sabe de ventanas y se prueba con los programas reales.
 - La página puede hacer tres cosas: recibir el estado, pedir un cambio y leer la imagen de fondo. No tiene acceso a archivos, a programas ni a Internet, y lo que viene de fuera se inserta como texto.
+- **Excepción**: los colores de los paneles sobre una imagen se calculan en la página (`ui/cristal.js`), porque es la única que la abre. Mide lo claro y lo oscuro que tiene y baja la transparencia hasta que el texto llegue a 4,5:1. Con un fondo de color, el límite sigue en `view.rs`.
 
 ## Estructura prevista
 

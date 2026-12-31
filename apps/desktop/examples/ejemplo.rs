@@ -47,6 +47,12 @@ fn main() {
         },
         screens,
     );
+    // Solo las medidas de un JPEG: basta para que la aplicación cuente con una imagen.
+    // La que se ve la dibuja el propio ejemplo.
+    let photo = format!("data:image/jpeg;base64,{PHOTO_HEADER}");
+    let request = json!({"pide": "foto", "datos": photo});
+    app.request(serde_json::from_value(request).unwrap())
+        .unwrap();
     let mut themes = serde_json::Map::new();
     let bases: Vec<Value> = app.view()["temas"].as_array().unwrap().clone();
     for base in &bases {
@@ -54,7 +60,7 @@ fn main() {
         let request = json!({"pide": "base", "base": id});
         app.request(serde_json::from_value(request).unwrap())
             .unwrap();
-        for background in ["color", "paisaje"] {
+        for background in ["color", "paisaje", "foto"] {
             let request = json!({"pide": "tema", "clave": "fondo.tipo", "valor": background});
             app.request(serde_json::from_value(request).unwrap())
                 .unwrap();
@@ -84,7 +90,10 @@ impl OrExit for Option<String> {
     }
 }
 
-/// Hace de aplicación. `?tema=noche-paisaje&caso=codigo` elige qué se ve.
+const PHOTO_HEADER: &str = "/9j/4AAEAQL/wAALCABkAKABAREA";
+
+/// Hace de aplicación. `?tema=noche-paisaje&caso=codigo` elige qué se ve. Con
+/// `?tema=mono-foto&foto=clara`, también la imagen: oscura, clara o detalle.
 const SCRIPT: &str = r#"'use strict';
 {
 const opciones = new URLSearchParams(location.search);
@@ -108,9 +117,28 @@ const casos = {
   },
 };
 casos[opciones.get('caso') || 'nada']();
+function dibujarFoto(cual) {
+  const lienzo = Object.assign(document.createElement('canvas'), { width: 1600, height: 1000 });
+  const d = lienzo.getContext('2d');
+  const [arriba, abajo] = { oscura: ['#0b1026', '#3a1c4a'], clara: ['#f7f1e3', '#bfe0f2'], detalle: ['#808080', '#808080'] }[cual];
+  const cielo = d.createLinearGradient(0, 0, 0, 1000);
+  cielo.addColorStop(0, arriba);
+  cielo.addColorStop(1, abajo);
+  d.fillStyle = cielo;
+  d.fillRect(0, 0, 1600, 1000);
+  let semilla = 7;
+  const azar = (n) => { semilla = (semilla * 16807) % 2147483647; return semilla % n; };
+  for (let i = 0; i < (cual === 'detalle' ? 9000 : 40); i++) {
+    const lado = cual === 'detalle' ? 6 + azar(70) : 40 + azar(160);
+    d.fillStyle = cual === 'detalle' ? `hsl(${azar(360)} ${azar(100)}% ${azar(100)}%)` : `hsl(${cual === 'clara' ? 30 + azar(30) : 220 + azar(80)} 80% ${cual === 'clara' ? 75 + azar(20) : 15 + azar(20)}%)`;
+    d.fillRect(azar(1600) - lado / 2, azar(1000) - lado / 2, lado, lado);
+  }
+  return lienzo.toDataURL('image/jpeg', 0.9);
+}
 window.__TAURI__ = { core: {
   Channel: class {},
   invoke: async (nombre, { orden } = {}) => {
+    if (nombre === 'foto') return dibujarFoto(opciones.get('foto') || 'oscura');
     if (nombre === 'pedir') { (window.pedidos ||= []).push(orden); if (orden.pide === 'base') vista.tema = temas[`${orden.base}-color`]; }
     return structuredClone(vista);
   },

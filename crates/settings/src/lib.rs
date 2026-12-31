@@ -18,5 +18,6 @@ pub use file::{Loaded, SettingsFile, config_dir};
 pub use image::{HZ_OPTIONS, ImageOverrides, ImageSettings, MBPS_RANGE, Quality, Resolution};
 pub use settings::{Settings, VERSION};
 pub use theme::{
-    Background, Base, Font, Look, MAX_THEME_BYTES, Menu, Motion, Palette, Side, Spacing, Theme,
+    Background, Base, Font, Look, MAX_THEME_BYTES, MAX_TRANSPARENCY, Menu, Motion, Palette, Side,
+    Spacing, Theme, Tone,
 };

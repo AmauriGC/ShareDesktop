@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use sharedesktop_control::Status;
 use sharedesktop_security::Permission;
 use sharedesktop_settings::{
-    Background, Base, Color, FEATURES, Font, HZ_OPTIONS, ImageSettings, Look, MBPS_RANGE, Menu,
-    Motion, Quality, Resolution, Side, Spacing, System, contrast,
+    Background, Base, Color, FEATURES, Font, HZ_OPTIONS, ImageSettings, Look, MAX_TRANSPARENCY,
+    MBPS_RANGE, Menu, Motion, Quality, Resolution, Side, Spacing, System, contrast,
 };
 
 use crate::{
@@ -79,6 +79,7 @@ impl App {
                 "colores": base.palette(),
             })).collect::<Vec<_>>(),
             "opciones": {
+                "transparencia_maxima": MAX_TRANSPARENCY,
                 "letras": Font::ALL,
                 "espaciados": Spacing::ALL.iter().map(|spacing| json!({
                     "id": spacing.id(),
@@ -175,7 +176,7 @@ fn max_transparency(look: &Look, has_photo: bool) -> u32 {
                 && contrast(look.colors.muted, panel) >= MIN_MUTED
         })
     };
-    (0..=40)
+    (0..=MAX_TRANSPARENCY)
         .rev()
         .step_by(5)
         .find(|&transparency| is_readable(transparency))
@@ -204,7 +205,7 @@ mod tests {
             for &background in Background::ALL {
                 let mut theme = Theme::default().with_base(base);
                 theme.background = Some(background);
-                theme.transparency = Some(40);
+                theme.transparency = Some(MAX_TRANSPARENCY);
                 let look = theme.look();
                 let limit = max_transparency(&look, true);
                 for behind in [Color([0; 3]), Color([255; 3])] {
@@ -215,7 +216,7 @@ mod tests {
                 }
                 // Sobre su propio color no hace falta limitar nada.
                 if background == Background::Color {
-                    assert_eq!(limit, 40, "{base:?}");
+                    assert_eq!(limit, MAX_TRANSPARENCY, "{base:?}");
                 }
             }
         }

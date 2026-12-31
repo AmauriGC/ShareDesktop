@@ -13,6 +13,8 @@ const CALIDADES = {
   nitida: ['Nítida', 'Texto y diseño', 3], personalizada: ['Personalizada', 'Tú eliges los Mbps', 0],
 };
 const LETRAS = { 'Atkinson Hyperlegible': 'Atkinson, fácil de leer', 'system-ui': 'La del sistema' };
+/** Lo que se ve un aviso que no es un error. */
+const AVISO_MS = 8000;
 const FONDOS = [['color', 'Color', 'drop'], ['paisaje', 'Paisaje', 'layers'], ['foto', 'Mi imagen', 'image']];
 const ICONO_FUNCION = { inicio: 'power', bandeja: 'tray', reconectar: 'link', bateria: 'battery', toque: 'touch', portapapeles: 'clip', audio: 'audio', adaptar: 'wifi', acomodo: 'screens' };
 const ICONO_ETAPA = { capturar: 'image', convertir: 'palette', codificar: 'chip', enviar: 'export', red: 'wifi', decodificar: 'layers', dibujar: 'pc' };
@@ -23,7 +25,7 @@ let v = null;
 /** Lo que solo le importa a la página. */
 const ui = {
   pagina: 'inicio', panel: null, pantalla: 'prueba', red: true, direccion: '', codigo: '', olvidar: null, equipo: null, mbps: null,
-  exportar: false, importar: false, texto: '', copiado: false, encima: false, errores: [], dibujada: null, foto: null,
+  exportar: false, importar: false, texto: '', copiado: false, encima: false, errores: [], dibujada: null, foto: null, medida: null,
 };
 
 const numero = (n, decimales = 1) => n.toLocaleString('es', { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
@@ -75,7 +77,7 @@ function fila(nombreIcono, texto, nota, control, para) {
 
 /** Botones de los que se elige uno. */
 function grupo(etiqueta, opciones, elegida, elegir, datos) {
-  return h('div', { clase: 'seg', role: 'group', 'aria-label': etiqueta }, opciones.map(([valor, texto, nombreIcono, impedido]) =>
+  return h('div', { clase: 'opciones', role: 'group', 'aria-label': etiqueta }, opciones.map(([valor, texto, nombreIcono, impedido]) =>
     boton(texto, nombreIcono, () => elegir(valor), { 'aria-pressed': String(valor === elegida), disabled: impedido || (datos && datos.disabled) })));
 }
 
@@ -83,9 +85,15 @@ function interruptor(id, marcado, onchange, impedido) {
   return h('input', { id, type: 'checkbox', role: 'switch', marcado: !!marcado, disabled: impedido, 'aria-describedby': `${id}-nota`, onchange: (e) => onchange && onchange(e.target.checked) });
 }
 
-function deslizador(id, valor, [min, max, step], datos) {
-  return h('input', { id, type: 'range', min, max, step, valor, ...datos });
+/** Una fila con su deslizador debajo, a todo lo ancho. */
+function filaDeslizador(nombreIcono, texto, valor, nota, control, id) {
+  return h('div', { clase: 'row alta' },
+    h('div', { clase: 'lb' }, losa(nombreIcono), h('div', null, h('label', { for: id }, texto), nota && h('p', { id: `${id}-nota` }, nota)), h('strong', { clase: 'cifra valor' }, valor)),
+    control);
 }
+
+const tarjeta = (texto, ...filas) => h('section', { clase: 'tarjeta' }, texto && h('h2', null, texto), filas);
+const rejilla = (...tarjetas) => h('div', { clase: 'rejilla' }, tarjetas);
 
 /** Una función que todavía no existe se ve, pero no se puede tocar. */
 function filaFuncion(f) {
@@ -114,12 +122,32 @@ function avisos() {
     lista.push(h('div', { clase: 'aviso', 'data-clave': 'ver' }, icono('pc'), h('span', null, h('strong', null, texto)),
       boton('Detener', 'stop', () => pedir({ pide: 'detener_ver' }))));
   }
+  return lista;
+}
+
+/* Mensajes, en una esquina */
+
+const relojes = new Map();
+/** Los avisos se van solos, salvo que se estén leyendo. Los errores se quedan. */
+function programarCierre(a) {
+  if (a.error || relojes.has(a.id)) return;
+  const cerrar = async () => {
+    if ($('mensajes').matches(':hover, :focus-within')) return relojes.set(a.id, setTimeout(cerrar, 2000));
+    relojes.delete(a.id);
+    try { v = await invoke('pedir', { orden: { pide: 'cerrar_aviso', id: a.id } }); pintar(); } catch { /* Ya no existe. */ }
+  };
+  relojes.set(a.id, setTimeout(cerrar, AVISO_MS));
+}
+
+function mensajes() {
+  const lista = [];
   for (const texto of ui.errores) {
     lista.push(h('div', { clase: 'aviso error', role: 'alert', 'data-clave': 'error' }, icono('warn'), h('span', null, texto),
       boton(null, 'close', () => poner({ errores: [] }), { 'aria-label': 'Cerrar aviso' })));
   }
   for (const a of v.avisos) {
-    lista.push(h('div', { clase: a.error ? 'aviso error' : 'aviso', role: a.error ? 'alert' : 'status', 'data-clave': `aviso-${a.id}` }, a.error && icono('warn'), h('span', null, a.texto),
+    programarCierre(a);
+    lista.push(h('div', { clase: a.error ? 'aviso error' : 'aviso', role: a.error ? 'alert' : 'status', 'data-clave': `aviso-${a.id}` }, icono(a.error ? 'warn' : 'info'), h('span', null, a.texto),
       boton(null, 'close', () => pedir({ pide: 'cerrar_aviso', id: a.id }), { 'aria-label': 'Cerrar aviso' })));
   }
   return lista;
@@ -143,7 +171,7 @@ function inicio() {
     ui.panel === 'compartir' && !v.compartiendo && panelCompartir(),
     ui.panel === 'ver' && !v.viendo && panelVer(),
     h('h2', null, 'Equipos conocidos'),
-    h('div', null, v.equipos.length ? v.equipos.map(equipo) : h('p', null, 'Todavía no hay ninguno. Se añaden al emparejarlos con un código.')),
+    h('div', { clase: 'tarjeta' }, v.equipos.length ? v.equipos.map(equipo) : h('p', null, 'Todavía no hay ninguno. Se añaden al emparejarlos con un código.')),
   ];
 }
 
@@ -222,7 +250,7 @@ function pantallas() {
     h('div', { clase: 'aviso', role: 'note' }, icono('lock'), h('span', null, h('strong', null, `${f.motivo}.`), ' Por ahora el otro equipo muestra una copia de la pantalla que elijas en Inicio.')),
     h('p', null, 'Así están ahora las pantallas de este equipo. Para moverlas, usa los ajustes de tu sistema.'),
     mesa(),
-    h('div', null,
+    tarjeta(null,
       fila('star', 'Pantalla principal', null, boton('Hacer principal', 'star', null, no)),
       fila('rotate', 'Orientación', null, grupo('Orientación', [[0, 'Horizontal', 'wide'], [1, 'Vertical', 'tall']], null, () => {}, no)),
       fila('zoom', 'Escala', null, grupo('Escala', [100, 125, 150, 200].map((n) => [n, `${n} %`]), null, () => {}, no))),
@@ -236,8 +264,11 @@ function mesa() {
   const x0 = Math.min(...p.map((m) => m.x)), y0 = Math.min(...p.map((m) => m.y));
   const ancho = Math.max(...p.map((m) => m.x + m.ancho)) - x0, alto = Math.max(...p.map((m) => m.y + m.alto)) - y0;
   const k = Math.min(620 / ancho, 270 / alto, 0.16);
+  // Lo que mide un píxel de las pantallas en el dibujo: menos si la ventana es estrecha.
+  const escala = `min(${k}px, (100cqw - 24px) / ${ancho})`;
+  const medida = (n) => `calc(${n} * ${escala})`;
   return h('div', { clase: 'mesa' }, p.map((m) => h('div', { clase: 'monitor', estilo: {
-    left: `calc(50% + ${((m.x - x0) - ancho / 2) * k}px)`, top: `calc(50% + ${((m.y - y0) - alto / 2) * k}px)`, width: `${m.ancho * k}px`, height: `${m.alto * k}px` } },
+    left: `calc(50% + ${(m.x - x0) - ancho / 2} * ${escala})`, top: `calc(50% + ${(m.y - y0) - alto / 2} * ${escala})`, width: medida(m.ancho), height: medida(m.alto) } },
   h('strong', null, m.numero), h('span', null, `${m.ancho} x ${m.alto}`))));
 }
 
@@ -261,16 +292,17 @@ function imagen() {
         h('span', { clase: 'barras', 'aria-hidden': 'true' }, [1, 2, 3].map((n) => h('span', { clase: n <= llenas ? 'llena' : undefined }))),
         h('span', null, h('strong', null, nombre), h('br'), nota));
     })),
-    h('div', null,
-      fila('gauge', ['Velocidad máxima: ', h('strong', null, `${mbps} Mbps`)], null,
+    rejilla(tarjeta('Velocidad y tamaño',
+      filaDeslizador('gauge', 'Velocidad máxima', `${mbps} Mbps`, null,
         deslizador('mbps', mbps, [v.mbps[0], v.mbps[1], 5], { oninput: (e) => poner({ mbps: Number(e.target.value) }), onchange: async (e) => { await cambiar({ mbps: Number(e.target.value) }); poner({ mbps: null }); } }), 'mbps'),
       fila('expand', 'Resolución', 'Se comparte al tamaño de la pantalla. Reducirla todavía no está hecho.',
-        h('select', { id: 'res', disabled: true, 'aria-describedby': 'res-nota' }, h('option', null, 'Automática (la de esa pantalla)')), 'res'),
+        selector('res', [['auto', 'Automática']], 'auto', () => {}, { disabled: true, 'aria-describedby': 'res-nota' }), 'res'),
       fila('clock', 'Frecuencia', '120 Hz todavía no está hecho.',
-        grupo('Frecuencia', [...v.frecuencias.map((hz) => [hz, `${hz} Hz`]), [120, '120 Hz', null, true]], i.hz, (hz) => cambiar({ hz }))),
+        grupo('Frecuencia', [...v.frecuencias.map((hz) => [hz, `${hz} Hz`]), [120, '120 Hz', null, true]], i.hz, (hz) => cambiar({ hz })))),
+      tarjeta('Rendimiento',
       !actual && fila('chip', 'Comprimir con la GPU', v.gpu.existe ? 'Libera al procesador, y si falla se sigue con él. El cambio se aplica al empezar a compartir.' : 'Todavía no está disponible en este sistema.',
         interruptor('gpu', v.gpu.activa && v.gpu.existe, (activa) => pedir({ pide: 'gpu', activa }), !v.gpu.existe), 'gpu'),
-      filaFuncion(adaptar)),
+      filaFuncion(adaptar))),
     actual && actual.imagen && h('div', null, boton('Usar la misma que todos', 'undo', () => pedir({ pide: 'imagen_como_todos', equipo: equipoElegido }))),
   ];
 }
@@ -279,41 +311,49 @@ function imagen() {
 
 function apariencia() {
   const t = v.tema, o = v.opciones;
-  const limitada = t.transparency > t.transparencia_real;
+  const conImagen = t.background !== 'color', limitada = t.transparency > vestido.real;
+  const maxima = o.transparencia_maxima || 40;
   return [
     h('div', { clase: 'cabecera' }, titulo('palette', 'Apariencia'), h('div', { clase: 'seg' },
-      boton('Restablecer', 'undo', () => pedir({ pide: 'restablecer_tema' }), { title: 'Ctrl + Alt + 0' }),
+      boton('Restablecer', 'undo', () => pedir({ pide: 'restablecer_tema' }), { 'data-ayuda': 'Ctrl + Alt + 0' }),
       boton('Exportar tema', 'export', () => poner({ exportar: !ui.exportar, importar: false, copiado: false }), { 'aria-pressed': String(ui.exportar) }),
       boton('Importar tema', 'tray', () => poner({ importar: !ui.importar, exportar: false }), { 'aria-pressed': String(ui.importar) }))),
     ui.exportar && h('div', { clase: 'caja', id: 'exportar' }, h('label', { for: 'exp' }, 'Texto del tema, para guardarlo o compartirlo. No incluye tu imagen de fondo.'),
       h('textarea', { id: 'exp', readonly: true, valor: v.tema_texto }), h('div', null, boton(ui.copiado ? 'Copiado' : 'Copiar', ui.copiado ? 'check' : 'copy', copiar))),
     ui.importar && h('div', { clase: 'caja', id: 'importar' }, h('label', { for: 'imp' }, 'Pega el texto de un tema o abre su archivo. Solo cambia la apariencia.'),
       h('textarea', { id: 'imp', spellcheck: 'false', maxlength: 16384, valor: ui.texto, oninput: (e) => { ui.texto = e.target.value; } }),
-      h('div', { clase: 'campo' }, h('input', { type: 'file', accept: '.toml,.txt', 'aria-label': 'Archivo del tema', onchange: abrirTema }),
+      h('div', { clase: 'campo' }, archivo('archivo-tema', 'Abrir un archivo', 'O arrástralo aquí', '.toml,.txt', abrirTema),
         boton('Usar este tema', 'check', async () => { if (await pedir({ pide: 'importar', texto: ui.texto })) poner({ importar: false, texto: '' }); }, { clase: 'go' }))),
     h('div', { clase: 'temas', role: 'group', 'aria-label': 'Tema' }, v.temas.map((b) => h('button', { type: 'button', 'aria-pressed': String(b.id === t.base), onclick: () => pedir({ pide: 'base', base: b.id }) },
       h('span', { clase: 'muestra', 'aria-hidden': 'true', estilo: { '--m1': b.colores.background, '--m2': b.colores.accent, '--m3': b.colores.second } }, h('span'), h('span')),
       h('span', { clase: 'nombre' }, b.colores.label)))),
-    h('div', null,
-      fila('drop', 'Color principal', `Se distingue ${t.accent_is_distinguishable ? 'bien' : 'poco'} del panel (${numero(t.accent_contrast)}:1)${t.accent_is_distinguishable ? '' : '. Prueba otro tono'}`,
-        h('input', { id: 'acc', type: 'color', valor: t.colors.accent, oninput: (e) => tema('color.principal', e.target.value) }), 'acc'),
-      fila('layers', 'Fondo', null, h('div', { clase: 'seg' }, grupo('Fondo', FONDOS, t.background, (tipo) => tema('fondo.tipo', tipo)),
-        t.background === 'color' && h('input', { type: 'color', 'aria-label': 'Color de fondo', valor: t.colors.background, oninput: (e) => tema('fondo.color', e.target.value) }))),
-      t.background === 'foto' && fila('image', 'Imagen de este equipo', v.foto === null ? 'Elige una. Se guarda una copia reducida, sin sus datos ocultos.' : 'Hay una guardada. Puedes elegir otra.',
-        h('input', { id: 'archivo', type: 'file', accept: 'image/*', onchange: abrirFoto }), 'archivo'),
-      fila('half', ['Transparencia de los paneles: ', h('strong', null, `${t.transparency} %`)], limitada && `Se queda en ${t.transparencia_real} % para que el texto se lea con este fondo.`,
-        deslizador('op', t.transparency, [0, 40, 5], { oninput: (e) => tema('fondo.transparencia', Number(e.target.value)) }), 'op'),
-      fila('dots', ['Desenfoque del fondo: ', h('strong', null, t.blur)], null, deslizador('bl', t.blur, [0, 30, 2], { oninput: (e) => tema('fondo.desenfoque', Number(e.target.value)) }), 'bl'),
-      fila('font', 'Letra', null, h('select', { id: 'font', valor: t.font, onchange: (e) => tema('texto.letra', e.target.value) }, o.letras.map((l) => h('option', { value: l }, LETRAS[l] || l))), 'font'),
-      fila('size', ['Tamaño de letra: ', h('strong', null, `${t.size} px`)], null, deslizador('fs', t.size, [14, 22, 1], { oninput: (e) => tema('texto.tamano', Number(e.target.value)) }), 'fs'),
-      fila('space', 'Espaciado', null, grupo('Espaciado', o.espaciados.map((e) => [e.valor, mayuscula(e.id)]), t.space, (valor) => tema('forma.espaciado', valor))),
-      fila('corner', ['Esquinas redondeadas: ', h('strong', null, t.radius)], null, deslizador('rd', t.radius, [0, 22, 2], { oninput: (e) => tema('forma.esquinas', Number(e.target.value)) }), 'rd'),
-      fila('fold', 'Menú lateral', estrecha.matches ? 'Con la ventana tan estrecha siempre está compacto.' : null, grupo('Menú lateral', o.menus.map((m) => [m, mayuscula(m)]), t.menu, (valor) => tema('forma.menu', valor))),
-      fila('side', 'Lado del menú', null, grupo('Lado del menú', o.lados.map((m) => [m, mayuscula(m)]), t.side, (valor) => tema('forma.lado', valor))),
-      fila('spark', 'Animaciones', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Tu sistema pide reducir el movimiento, así que no hay ninguna.' : null,
-        grupo('Animaciones', o.animaciones.map((m) => [m, mayuscula(m)]), t.motion, (valor) => tema('movimiento.animaciones', valor)))),
+    rejilla(
+      tarjeta('Color y fondo',
+        fila('drop', 'Color principal', vestido.cambio ? 'Se ajusta un poco para que se distinga sobre tu fondo.' : t.accent_is_distinguishable || conImagen ? 'Botones y lo que está elegido.' : 'Se distingue poco del panel. Prueba otro tono.',
+          h('div', { clase: 'seg' }, t.colors.accent !== colorDelTema(t.base) && boton(null, 'undo', () => tema('color.principal', null), { 'aria-label': 'Volver al color del tema', 'data-ayuda': 'Color del tema' }),
+            color('acc', t.colors.accent, (valor) => tema('color.principal', valor))), 'acc'),
+        fila('layers', 'Fondo', null, grupo('Fondo', FONDOS, t.background, (tipo) => tema('fondo.tipo', tipo))),
+        !conImagen && fila('palette', 'Color de fondo', null, color('fondo-color', t.colors.background, (valor) => tema('fondo.color', valor)), 'fondo-color'),
+        t.background === 'foto' && archivo('archivo', v.foto === null ? 'Elegir imagen' : 'Cambiar imagen', 'Arrástrala aquí o búscala. Se guarda una copia reducida, sin sus datos ocultos.', 'image/*', abrirFoto, ui.medida && ui.medida.miniatura),
+        conImagen && t.tono !== undefined && fila('half', 'Colores de los paneles', 'Claros u oscuros según tu imagen, o siempre los del tema.', grupo('Colores de los paneles', [['imagen', 'Según la imagen'], ['tema', 'Los del tema']], t.tono, (valor) => tema('fondo.tono', valor))),
+        filaDeslizador('half', 'Transparencia', `${t.transparency} %`, limitada && `Se queda en ${vestido.real} % para que el texto se lea.`,
+          deslizador('op', t.transparency, [0, maxima, 5], { oninput: (e) => tema('fondo.transparencia', Number(e.target.value)) }), 'op'),
+        filaDeslizador('dots', 'Desenfoque', t.blur, null, deslizador('bl', t.blur, [0, 30, 2], { oninput: (e) => tema('fondo.desenfoque', Number(e.target.value)) }), 'bl')),
+      h('div', { clase: 'columna' },
+        tarjeta('Texto y forma',
+          fila('font', 'Letra', null, selector('font', o.letras.map((l) => [l, LETRAS[l] || l, l === 'system-ui' ? l : `"${l}"`]), t.font, (valor) => tema('texto.letra', valor)), 'font'),
+          filaDeslizador('size', 'Tamaño de letra', `${t.size} px`, null, deslizador('fs', t.size, [14, 22, 1], { oninput: (e) => tema('texto.tamano', Number(e.target.value)) }), 'fs'),
+          filaDeslizador('corner', 'Esquinas redondeadas', t.radius, null, deslizador('rd', t.radius, [0, 22, 2], { oninput: (e) => tema('forma.esquinas', Number(e.target.value)) }), 'rd'),
+          fila('space', 'Espaciado', null, grupo('Espaciado', o.espaciados.map((e) => [e.valor, mayuscula(e.id)]), t.space, (valor) => tema('forma.espaciado', valor)))),
+        tarjeta('Menú y movimiento',
+          fila('fold', 'Menú lateral', estrecha.matches ? 'Con la ventana tan estrecha siempre está compacto.' : null, grupo('Menú lateral', o.menus.map((m) => [m, mayuscula(m)]), t.menu, (valor) => tema('forma.menu', valor))),
+          fila('side', 'Lado del menú', null, grupo('Lado del menú', o.lados.map((m) => [m, mayuscula(m)]), t.side, (valor) => tema('forma.lado', valor))),
+          fila('spark', 'Animaciones', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Tu sistema pide reducir el movimiento, así que no hay ninguna.' : null,
+            grupo('Animaciones', o.animaciones.map((m) => [m, mayuscula(m)]), t.motion, (valor) => tema('movimiento.animaciones', valor)))))),
   ];
 }
+
+const colorDelTema = (base) => v.temas.find((b) => b.id === base).colores.accent;
 
 async function copiar() {
   try {
@@ -366,14 +406,14 @@ async function abrirFoto(e) {
 function ajustes() {
   return [
     titulo('sliders', 'Ajustes'),
-    h('div', null,
+    rejilla(tarjeta('General',
       fila('expand', 'Pantalla completa al conectar', 'Cuando este equipo se usa como pantalla. Se cambia con F11 y se sale con Esc.',
         interruptor('completa', v.pantalla_completa, (activa) => pedir({ pide: 'pantalla_completa', activa })), 'completa'),
       fila('lock', 'Poner en negro al bloquear', 'La otra pantalla deja de mostrar tu escritorio. Siempre está activo.', interruptor('negro', true, null, true), 'negro'),
       funciones('ajustes').map(filaFuncion)),
-    h('h2', null, 'Funciones en prueba'),
-    h('p', null, 'Lo nuevo llega aquí apagado. Si algo falla, se desactiva sin afectar al resto.'),
-    h('div', null, funciones('pruebas').map(filaFuncion)),
+    tarjeta('Funciones en prueba',
+      h('p', null, 'Lo nuevo llega aquí apagado. Si algo falla, se desactiva sin afectar al resto.'),
+      funciones('pruebas').map(filaFuncion))),
     h('p', null, `ShareDesktop ${v.version}. Letras Figtree, Atkinson Hyperlegible, Space Grotesk y JetBrains Mono, con licencia SIL Open Font 1.1.`),
   ];
 }
@@ -382,7 +422,12 @@ function ajustes() {
 
 function estado() {
   const c = v.compartiendo && v.compartiendo.estado, o = v.viendo && v.viendo.estado;
-  if (!c && !o) return [titulo('pulse', 'Sin nada que medir'), h('p', null, 'Aquí aparecen el retraso, los cuadros por segundo y los errores mientras hay una pantalla compartida.')];
+  if (!c && !o) {
+    const abrir = (panel) => () => { ir('inicio'); poner({ panel }); };
+    return [titulo('pulse', 'Estado'), h('div', { clase: 'vacio' }, h('span', { clase: 'hueco' }, icono('pulse')), h('h2', null, 'Sin nada que medir'),
+      h('p', null, 'Aquí aparecen el retraso, los cuadros por segundo y los errores mientras hay una pantalla compartida.'),
+      h('div', { clase: 'seg' }, boton('Compartir mi escritorio', 'export', abrir('compartir'), { clase: 'go' }), boton('Usar como pantalla', 'pc', abrir('ver'))))];
+  }
   const quieta = 'La pantalla está quieta';
   const principal = c ? (c.retraso_ms ? `${numero(c.retraso_ms)} ms de retraso` : quieta) : o.retraso_ms ? `${numero(o.retraso_ms)} ms en este equipo` : quieta;
   return [
@@ -397,15 +442,15 @@ function medidas(e, nombre, clave, codificador) {
   const etapas = e.etapas.filter((x) => ICONO_ETAPA[x.nombre]);
   const mayor = Math.max(...etapas.map((x) => x.ms), 0.001);
   const dato = (i, texto, valor) => fila(i, texto, null, h('strong', { clase: 'cifra' }, valor));
-  return h('section', { clase: 'seccion', id: `medidas-${clave}` }, h('h2', null, nombre),
-    h('div', null, etapas.map((x) => h('div', { clase: 'etapa' }, h('span', { clase: 'lb' }, losa(ICONO_ETAPA[x.nombre]), mayuscula(x.nombre)),
+  return h('section', { clase: 'seccion', id: `medidas-${clave}` }, h('h2', null, nombre), h('div', { clase: 'rejilla' },
+    h('div', { clase: 'tarjeta' }, etapas.map((x) => h('div', { clase: 'etapa' }, h('span', { clase: 'lb' }, losa(ICONO_ETAPA[x.nombre]), mayuscula(x.nombre)),
       h('span', { clase: x.ms === mayor ? 'crece mayor' : 'crece', estilo: { '--w': `${(x.ms / mayor) * 100}%` } }), h('strong', null, `${numero(x.ms)} ms`)))),
-    h('div', null,
+    h('div', { clase: 'tarjeta' },
       codificador && fila('chip', 'Codificador', codificador.motivo && `${mayuscula(codificador.motivo)}.`, h('strong', null, codificador.nombre)),
       dato('clock', 'Cuadros por segundo', numero(e.cuadros_por_segundo, 0)),
       dato('gauge', 'Velocidad', `${numero(e.mbps)} Mbps`),
       e.retraso_p99_ms !== undefined && dato('pulse', 'Los más lentos', `${numero(e.retraso_p99_ms)} ms`),
-      clave === 'ver' ? dato('check', 'Errores', e.errores) : [dato('chip', 'Cuadros omitidos por este equipo', e.omitidos_codificar), dato('wifi', 'Cuadros omitidos por la red', e.omitidos_red)]));
+      clave === 'ver' ? dato('check', 'Errores', e.errores) : [dato('chip', 'Cuadros omitidos por este equipo', e.omitidos_codificar), dato('wifi', 'Cuadros omitidos por la red', e.omitidos_red)])));
 }
 
 /* Conjunto */
@@ -431,29 +476,43 @@ function menu() {
 }
 
 function ir(pagina) {
+  capa = null;
   Object.assign(ui, { pagina, olvidar: null, mbps: null });
   pintar();
-  window.scrollTo(0, 0);
+  $('contenido').scrollTo(0, 0);
 }
 
+/** Colores con los que se dibujó la última vez. */
+let vestido = null;
+
 function vestir() {
-  const t = v.tema, c = t.colors;
-  const rgb = [1, 3, 5].map((i) => parseInt(c.surface.slice(i, i + 2), 16));
-  const real = t.transparencia_real;
+  const t = v.tema;
+  const hayFoto = t.background === 'foto' && v.foto !== null;
+  const medida = hayFoto ? ui.medida || SIN_MEDIR : t.background === 'paisaje' ? PAISAJE : null;
+  vestido = colores(t, medida, t.tono !== 'tema');
   const variables = {
-    pagina: c.background, ink: c.ink, muted: c.muted, line: c.line, opaco: c.surface, field: c.field, accent: c.accent, second: c.second,
-    surface: `rgba(${rgb.join(', ')}, ${1 - real / 100})`, on: t.on_accent, onsecond: t.on_second, r: `${t.radius}px`, p: `${t.space}px`, blur: `${real ? t.blur : 0}px`,
+    pagina: t.colors.background, ink: vestido.ink, muted: vestido.muted, line: vestido.line, opaco: vestido.opaco, field: vestido.field, accent: vestido.accent, second: vestido.second,
+    surface: vestido.surface, on: vestido.on, onsecond: vestido.onsecond, velo: vestido.velo, r: `${t.radius}px`, p: `${t.space}px`, blur: `${vestido.real ? t.blur : 0}px`,
     d: { ninguna: '0s', suaves: '0.28s', vivas: '0.5s' }[t.motion], ease: t.motion === 'vivas' ? 'cubic-bezier(.34,1.7,.5,1)' : 'cubic-bezier(.2,.8,.2,1)',
     font: t.font === 'system-ui' ? 'system-ui' : `"${t.font}"`, size: `${t.size}px`,
   };
   for (const [nombre, valor] of Object.entries(variables)) document.documentElement.style.setProperty(`--${nombre}`, valor);
-  document.documentElement.style.setProperty('color-scheme', parseInt(c.background.slice(1, 3), 16) < 128 ? 'dark' : 'light');
+  document.documentElement.style.setProperty('color-scheme', vestido.oscuro ? 'dark' : 'light');
   $('marco').classList.toggle('derecha', t.side === 'derecha');
   $('paisaje').toggleAttribute('hidden', t.background !== 'paisaje');
-  $('foto').hidden = t.background !== 'foto' || v.foto === null;
+  $('foto').hidden = !hayFoto;
+  $('marco').classList.toggle('cristal', !!medida);
   if (!$('foto').hidden && ui.foto !== v.foto) {
     ui.foto = v.foto;
-    invoke('foto').then((datos) => { $('foto').src = datos; }, () => { ui.errores = ['No se pudo abrir la imagen de fondo guardada']; pintar(); });
+    // Si mientras tanto se elige otra, esta ya no cuenta.
+    const pedida = v.foto;
+    invoke('foto').then(async (datos) => {
+      if (ui.foto !== pedida) return;
+      $('foto').src = datos;
+      await $('foto').decode();
+      ui.medida = medir($('foto'));
+      pintar();
+    }).catch(() => { if (ui.foto !== pedida) return; ui.errores = ['No se pudo abrir la imagen de fondo guardada']; pintar(); });
   }
 }
 
@@ -468,6 +527,8 @@ function pintar() {
     h('div', { clase: 'seccion', id: 'avisos', hidden: !avisos().length }, avisos()),
     h('div', { clase: 'seccion entra', id: `s-${ui.pagina}` }, PAGINAS[ui.pagina]()),
   ]);
+  actualizar($('mensajes'), mensajes());
+  pintarCapa();
   const codigo = $('codigo');
   if (codigo && !ui.pidiendo) codigo.focus();
   ui.pidiendo = !!codigo;
@@ -483,6 +544,8 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.altKey && e.code === 'Digit0') { e.preventDefault(); pedir({ pide: 'restablecer_tema' }); }
   if (e.key === 'Escape' && (ui.panel || ui.olvidar)) poner({ panel: null, olvidar: null });
 });
+
+$('contenido').addEventListener('scroll', () => cerrarCapa(false));
 
 const canal = new Channel();
 canal.onmessage = (nuevo) => { v = nuevo; pintar(); };
