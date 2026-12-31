@@ -1,8 +1,9 @@
 //! Compara cuántos cuadros en vuelo convienen, con redes simuladas en este equipo.
 //!
-//! `cargo run --release -p sharedesktop-host --example red_simulada -- [SEGUNDOS] [PANTALLA]`
+//! `cargo run --release -p sharedesktop-host --example red_simulada -- [SEGUNDOS] [EN_VUELO] [CODIFICADOR]`
 //!
-//! Sin PANTALLA usa una franja de ruido a 1920x1200. Solo imprime números. Las redes son una
+//! Sin EN_VUELO prueba varios límites. CODIFICADOR es cpu, si no se indica, o gpu.
+//! No captura nada: usa una franja de ruido sobre un fondo detallado a 1920x1200. Solo imprime números. Las redes son una
 //! aproximación: sirven para comparar límites entre sí, no para predecir un Wi-Fi.
 
 // Solo se ejecuta a mano: un fallo de preparación puede detenerlo.
@@ -14,9 +15,9 @@ mod common;
 use std::{thread, time::Duration};
 
 use common::{Network, Noise, listen, paired, slow_proxy};
-use sharedesktop_host::{Options, screen_capture, serve_one};
+use sharedesktop_host::{Codec, Options, serve_one};
 use sharedesktop_receiver::{Options as ReceiverOptions, run};
-use sharedesktop_video::{Content, FrameSource};
+use sharedesktop_video::Content;
 
 /// Nombre, Mbps y, en ms, cada cuánto se detiene y cuánto dura la pausa.
 type Case = (&'static str, f64, Option<(u64, u64)>);
@@ -31,10 +32,16 @@ const UNLIMITED: usize = usize::MAX;
 fn main() {
     let mut args = std::env::args().skip(1);
     let seconds = args.next().map_or(5, |value| value.parse().unwrap());
-    let screen: Option<u32> = args.next().map(|value| value.parse().unwrap());
+    let limits = args.next().map_or(vec![3, 4, 6, UNLIMITED], |value| {
+        vec![value.parse().unwrap()]
+    });
+    let codec = match args.next().as_deref() {
+        Some("gpu") => Codec::Gpu,
+        _ => Codec::Cpu,
+    };
     for (name, mbps, pauses) in NETWORKS {
         println!("{name}");
-        for limit in [3, 4, 6, UNLIMITED] {
+        for &limit in &limits {
             let network = Network {
                 bytes_per_second: mbps * 125_000.0,
                 latency: Duration::from_millis(3),
@@ -42,27 +49,24 @@ fn main() {
                     (Duration::from_millis(every), Duration::from_millis(length))
                 }),
             };
-            measure(network, limit, seconds, screen);
+            measure(network, limit, seconds, codec);
         }
     }
 }
 
-fn measure(network: Network, limit: usize, seconds: u64, screen: Option<u32>) {
+fn measure(network: Network, limit: usize, seconds: u64, codec: Codec) {
     let (host_store, store) = paired("red-simulada");
     let (listener, addr) = listen();
     let proxy = slow_proxy(addr, network);
     let host = thread::spawn(move || {
-        let mut options = Options {
+        let options = Options {
             max_in_flight: limit,
+            content: Content::Screen,
+            codec,
             ..Options::default()
         };
-        let mut source: Box<dyn FrameSource> = if screen.is_some() {
-            options.content = Content::Screen;
-            screen_capture().unwrap().open(screen).unwrap()
-        } else {
-            Box::new(Noise::new(1920, 1200, 100))
-        };
-        serve_one(&listener, &host_store, source.as_mut(), &options).unwrap()
+        let mut source = Noise::new(1920, 1200, 100).with_background();
+        serve_one(&listener, &host_store, &mut source, &options).unwrap()
     });
     let options = ReceiverOptions {
         duration: Some(Duration::from_secs(seconds)),
@@ -86,4 +90,5 @@ fn measure(network: Network, limit: usize, seconds: u64, screen: Option<u32>) {
         sent.omitted_network,
         received.mbps,
     );
+    print!("{}", sent.weights);
 }

@@ -2,6 +2,7 @@
 
 mod accept;
 mod desk;
+mod encoder;
 mod flow;
 mod keyframes;
 mod network;
@@ -27,10 +28,11 @@ use keyframes::FrameWeights;
 use stages::Stages;
 use stream::{End, Guard, Prepared, Stream};
 
+pub use encoder::{Codec, Hardware, HardwareFactory};
 pub use network::{Listen, Reach, choose_address};
 pub use pairing::pair;
 pub use pattern::Pattern;
-pub use platform::{local_network, screen_capture};
+pub use platform::{hardware_encoder, local_network, screen_capture};
 
 const MAX_REFRESH_MHZ: u32 = 60_000;
 /// Letras de un motivo de cierre. El protocolo admite 256 bytes.
@@ -49,6 +51,9 @@ pub struct Options {
     pub max_in_flight: usize,
     /// Muestra los mensajes internos del códec.
     pub diagnostics: bool,
+    pub codec: Codec,
+    /// Cómo se crea el codificador por GPU. Las pruebas ponen aquí uno falso.
+    pub hardware: HardwareFactory,
 }
 
 impl Default for Options {
@@ -58,6 +63,8 @@ impl Default for Options {
             max_frames: None,
             max_in_flight: DEFAULT_IN_FLIGHT,
             diagnostics: false,
+            codec: Codec::default(),
+            hardware: hardware_encoder,
         }
     }
 }
@@ -75,6 +82,8 @@ pub struct Summary {
     pub repeated: u64,
     pub weights: FrameWeights,
     pub stages: Stages,
+    /// Qué codificador se usó.
+    pub encoder: String,
     pub reason: String,
     /// La fuente terminó y no sirve para más sesiones.
     pub source_ended: bool,
@@ -92,13 +101,14 @@ pub fn serve(
         match serve_next(&desk, store, source, options) {
             Ok(summary) => {
                 println!(
-                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\n{}{}",
+                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
                     summary.reason,
                     summary.frames,
                     summary.repeated,
                     summary.omitted_encoding,
                     summary.omitted_network,
                     summary.skipped,
+                    summary.encoder,
                     summary.weights,
                     summary.stages
                 );
@@ -217,6 +227,7 @@ fn serve_session(
         skipped: stream.skipped,
         repeated: stream.repeated,
         weights: stream.weights,
+        encoder: stream.encoder.description().to_string(),
         stages: stream.stages,
         reason,
         source_ended,

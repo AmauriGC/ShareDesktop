@@ -8,11 +8,14 @@ use sharedesktop_protocol::{DisplayMode, Message, VideoFrame};
 use sharedesktop_security::SecurityError;
 use sharedesktop_transport::{Connection, Notice, TransportError, now_us};
 use sharedesktop_video::{
-    Captured, Encoded, Encoder, FrameSource, I420Frame, OpenH264Encoder, SourceError, Timing,
-    VideoError,
+    Captured, Encoded, EncoderSettings, FrameSource, I420Frame, KEYFRAME_INTERVAL, SourceError,
+    Timing, VideoError, default_bitrate,
 };
 
-use crate::{Options, flow::Flow, keyframes::FrameWeights, pacer::Pacer, stages::Stages};
+use crate::{
+    Options, encoder::VideoEncoder, flow::Flow, keyframes::FrameWeights, pacer::Pacer,
+    stages::Stages,
+};
 
 const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// Evita que un receptor que envía avisos sin parar detenga el video.
@@ -64,7 +67,7 @@ pub struct Guard<'a> {
 /// Codifica y envía las imágenes de una fuente durante una sesión.
 pub struct Stream<'a> {
     source: &'a mut dyn FrameSource,
-    encoder: Box<dyn Encoder>,
+    pub encoder: VideoEncoder,
     /// Se reutiliza para no reservar memoria en cada cuadro.
     data: Vec<u8>,
     black: I420Frame,
@@ -101,10 +104,21 @@ impl<'a> Stream<'a> {
     ) -> Result<Self, VideoError> {
         let (width, height) = (mode.width.into(), mode.height.into());
         let frames_per_second = mode.refresh_mhz as f32 / 1000.0;
-        let mut encoder = OpenH264Encoder::new(width, height, frames_per_second, options.content)?;
-        if options.diagnostics {
-            encoder = encoder.with_diagnostics()?;
-        }
+        let settings = EncoderSettings {
+            width,
+            height,
+            frames_per_second,
+            bitrate: default_bitrate(width, height),
+            keyframe_interval: KEYFRAME_INTERVAL,
+        };
+        let encoder = VideoEncoder::new(
+            settings,
+            options.content,
+            options.diagnostics,
+            options.codec,
+            options.hardware,
+        )?;
+        println!("Codificador: {}", encoder.description());
         let mut black = I420Frame::new(width, height)?;
         black.clear();
         if prepared.unavailable {
@@ -112,7 +126,7 @@ impl<'a> Stream<'a> {
         }
         Ok(Self {
             source,
-            encoder: Box::new(encoder),
+            encoder,
             data: Vec::new(),
             black,
             blank: prepared.unavailable,
@@ -396,11 +410,14 @@ impl<'a> Stream<'a> {
             return Ok(());
         };
         let begin = Instant::now();
-        let encoded = self
+        let (encoded, replaced) = self
             .encoder
             .encode(image, &mut self.data)
             .map_err(|error| TransportError::Internal(error.to_string()))?;
         let ready = Instant::now();
+        if replaced {
+            self.weights.request();
+        }
         let Encoded::Frame { keyframe } = encoded else {
             self.skipped += 1;
             return Ok(());

@@ -1,6 +1,6 @@
 [package]
 name = "sharedesktop-platform-windows"
-description = "Captura de pantalla en Windows"
+description = "Captura de pantalla y codificación por GPU en Windows"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
