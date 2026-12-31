@@ -36,15 +36,34 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"
 ```
 
+La aplicación con ventana necesita además `libwebkit2gtk-4.1-dev`.
+
 La versión de Rust la indica `rust-toolchain.toml` y se descarga sola. Para compilar solo el receptor:
 
 ```
 cargo build --release -p sharedesktop-receiver
 ```
 
+## Abrir la aplicación
+
+```
+cargo build --release
+target/release/sharedesktop
+```
+
+Hay que compilarlo todo, no solo la aplicación: busca el host y el receptor en su misma carpeta. En Windows usa WebView2, que viene con Windows 11.
+
+La página está en `apps/desktop/ui`. Para verla en un navegador con datos inventados, sin compartir nada:
+
+```
+cargo run -p sharedesktop --example ejemplo -- CARPETA
+```
+
+Deja una copia en `CARPETA/index.html`. Admite, por ejemplo, `?tema=bosque-paisaje&caso=activo#estado`.
+
 ## Probar entre dos equipos
 
-Con los dos en la misma red. En el host, la primera vez:
+Con la aplicación, se hace desde Inicio. Por terminal, con los dos en la misma red. En el host, la primera vez:
 
 ```
 sharedesktop-host --red --emparejar --pantalla 1

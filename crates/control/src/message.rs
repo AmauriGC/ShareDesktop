@@ -63,6 +63,9 @@ pub enum Event {
     #[serde(rename = "conectado")]
     Connected {
         nombre: String,
+        /// Identidad del otro equipo, para aplicarle su propia configuración.
+        #[serde(default)]
+        huella: String,
         ancho: u32,
         alto: u32,
         hz: u32,

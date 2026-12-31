@@ -1,0 +1,6 @@
+{
+  "identifier": "principal",
+  "description": "Lo único que puede hacer la página: hablar con la aplicación",
+  "windows": ["main"],
+  "permissions": ["allow-conectar", "allow-pedir", "allow-foto"]
+}

@@ -1,6 +1,6 @@
 # 005c - Interfaz gráfica
 
-- Estado: pendiente
+- Estado: en revisión
 - Rama: `feat/interfaz`
 - Depende de: 005b. Si todavía no está integrada, la rama sale de `feat/nucleo-app` y el PR apunta a ella
 
@@ -58,18 +58,89 @@ Instaladores, bandeja, inicio con el sistema, búsqueda automática de equipos y
 
 ## Criterios de aceptación
 
-- [ ] La aplicación abre en Windows con el tema Mono y sin terminal.
-- [ ] Emparejar, compartir, ver y detener funcionan desde la interfaz, en `127.0.0.1`.
-- [ ] Todas las opciones de Apariencia se aplican al momento y se conservan al cerrar.
-- [ ] Lo que no existe todavía aparece desactivado, con su motivo.
-- [ ] Cerrar o matar la aplicación no deja ningún programa compartiendo.
-- [ ] Un nombre de equipo o un tema con HTML dentro se muestra como texto.
-- [ ] El texto reducido en la ventana de video se ve suavizado, con su coste medido.
-- [ ] Se puede usar entera con teclado.
+- [x] La aplicación abre en Windows con el tema Mono y sin terminal.
+- [x] Emparejar, compartir, ver y detener funcionan desde la interfaz, en `127.0.0.1`.
+- [x] Todas las opciones de Apariencia se aplican al momento y se conservan al cerrar.
+- [x] Lo que no existe todavía aparece desactivado, con su motivo.
+- [x] Cerrar o matar la aplicación no deja ningún programa compartiendo.
+- [x] Un nombre de equipo o un tema con HTML dentro se muestra como texto.
+- [x] El texto reducido en la ventana de video se ve suavizado, con su coste medido.
+- [x] Se puede usar entera con teclado.
 - [ ] Compila en Windows y en el CI de Linux; fmt, clippy y test sin errores.
 - [ ] El usuario la vio y le gusta.
 - [ ] El usuario la usó entre sus dos laptops.
 
 ## Informe
 
-_Lo completa el implementador: qué se hizo, qué opciones quedaron desactivadas, cambios, complicaciones, verificaciones, cómo abrirla y dudas._
+En `feat/interfaz`, que sale de `feat/nucleo-app`. No incluye la 005a.
+
+### Cómo abrirla
+
+```
+cargo build --release
+target\release\sharedesktop.exe
+```
+
+El host y el receptor deben estar en la misma carpeta que la aplicación. Ese comando compila los tres.
+
+### Qué se hizo
+
+- **`apps/desktop`**: la aplicación, con las secciones Inicio, Pantallas, Imagen, Apariencia, Ajustes y Estado. Emparejar aparece en Inicio cuando hace falta.
+- Compartir ofrece las pantallas y una **imagen de prueba**, y elegir entre "Mi red" y "Solo este equipo".
+- Mientras se comparte, un aviso con el botón Detener está siempre arriba, en todas las secciones.
+- **Video**: la imagen se suaviza al reducir y al ampliar, y la ventana ocupa como mucho el 90 % del ancho y el 85 % del alto.
+- Ctrl+Alt+0 restablece la apariencia, por si un tema deja la aplicación ilegible.
+
+### Qué quedó desactivado, con su motivo a la vista
+
+- **Pantallas**: extender, solo la otra, mover, principal, orientación y escala. Necesitan el monitor virtual. Muestra las pantallas reales, sin poder moverlas.
+- **Imagen**: resolución, 120 Hz y bajar la calidad si la red empeora.
+- **Ajustes**: abrir al iniciar, bandeja, reconectar y ahorrar batería.
+- **En prueba**: tocar, portapapeles, audio y GPU. La GPU depende de la 005a.
+- "Poner en negro al bloquear" se ve siempre activo: ya funciona así y no se puede apagar.
+
+### Cambios respecto al plan y por qué
+
+- El evento `conectado` lleva ahora la huella del otro equipo, para aplicar la calidad de ese equipo aunque dos se llamen igual.
+- El CI tiene un límite de 30 minutos en vez de 15, porque Tauri añade bastante compilación.
+
+### Complicaciones
+
+- Con el fondo de paisaje o una imagen, mucha transparencia impedía leer. Se limita sola según el tema, y Apariencia avisa cuando lo hace.
+- WebView2 guarda su caché en `%LOCALAPPDATA%\io.github.amaurigc.sharedesktop`, aparte de los datos de ShareDesktop.
+
+### Coste de suavizar
+
+Por cuadro, en un hilo y compilado con `--release`, con `cargo run --release -p sharedesktop-receiver --example comparar_escalado`:
+
+| De | A | Antes (p50) | Ahora (p50) |
+|---|---|---|---|
+| 1920x1080 | 1280x720 | 2,43 ms | 2,55 ms |
+| 1920x1080 | 1728x972 | 3,84 ms | 4,37 ms |
+| 1920x1200 | 1632x1020 | 3,89 ms | 4,43 ms |
+| 1920x1200 | 2560x1440 | 7,49 ms (p99 9,27) | 8,74 ms (p99 11,59) |
+
+A tamaño real no se toca la imagen.
+
+### Verificaciones (comando y resultado)
+
+| Comprobación | Resultado |
+|---|---|
+| `cargo fmt --check` y `cargo clippy --locked --all-targets -- -D warnings` | Sin errores en Windows |
+| Todas las pruebas de `cargo test --locked` | 183 pasan en Windows |
+| Recorrido automático en la aplicación real, con dos copias, datos temporales, imagen de prueba y solo `127.0.0.1` | Emparejar, conectar, ver el estado, cambiar calidad y frecuencia, detener y volver a conectar sin código. Sin errores en la consola |
+| Cerrar la ventana y matar el proceso mientras se comparte | No queda ningún programa |
+| Teclado, en las seis secciones | Tab llega a todos los controles activos y el foco siempre se ve |
+| Cambiar los temas y las opciones de Apariencia, cerrar y volver a abrir | Se aplican al momento y se conservan |
+| HTML en un nombre de equipo (página de ejemplo) y en un tema importado (aplicación real) | Se muestra o se rechaza como texto |
+| Capturas de la página con datos inventados, con los siete temas y a 1180 y 520 píxeles de ancho | Siguen el prototipo |
+| CI de Linux | Pendiente al escribir esto |
+
+No se usó `--red`, no se instaló nada en el equipo ni se capturó el escritorio.
+
+### Dudas y sugerencias
+
+- **Sin comprobar**: compartir una pantalla real desde la interfaz, "Mi red" entre dos equipos y la ventana en Linux, que en el CI solo se compila.
+- En Linux compartir el escritorio todavía no existe: solo se ofrece la imagen de prueba.
+- Dos copias de la aplicación abiertas a la vez comparten configuración, y manda la última que guarda. Se podría impedir abrir la segunda.
+- Los instaladores deberán incluir los tres programas y los avisos de las letras, que están en `apps/desktop/ui/letras`.

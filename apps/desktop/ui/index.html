@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShareDesktop</title>
+<link rel="stylesheet" href="estilo.css">
+<script src="iconos.js" defer></script>
+<script src="dibujo.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="fondo" aria-hidden="true">
+<svg id="paisaje" viewBox="0 0 1280 900" preserveAspectRatio="xMidYMid slice" hidden>
+<defs><linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f6f9e"/><stop offset="1" stop-color="#f3b48b"/></linearGradient></defs>
+<rect width="1280" height="900" fill="url(#cielo)"/><circle cx="905" cy="330" r="74" fill="#ffe3b5"/>
+<path d="M0 480 C160 380 250 350 380 440 C500 330 640 290 770 420 C900 340 1060 330 1280 460 V900 H0Z" fill="#b9849a"/>
+<path d="M0 590 C190 470 330 500 480 590 C660 460 860 500 1000 590 C1110 530 1200 530 1280 570 V900 H0Z" fill="#74597f"/>
+<path d="M0 710 C220 600 440 640 640 720 C860 620 1080 650 1280 720 V900 H0Z" fill="#413c60"/>
+<path d="M0 810 C260 740 520 760 760 820 C960 770 1120 780 1280 810 V900 H0Z" fill="#232741"/>
+</svg>
+<img id="foto" alt="" hidden>
+</div>
+<div id="marco">
+<nav id="menu" class="panel" aria-label="Secciones"></nav>
+<main id="contenido" class="panel" tabindex="-1"></main>
+</div>
+</body>
+</html>

@@ -111,6 +111,12 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 - **Mbps y frecuencia** se cambian en marcha creando otro codificador. Su primer cuadro es clave y del mismo tamaño, y la conexión sigue.
 - La configuración es un archivo TOML con versión, en `%APPDATA%\ShareDesktop` o `~/.config/sharedesktop`. Las claves están aparte.
 
+### 8. La interfaz es una página dentro de Tauri
+
+- HTML, CSS y JavaScript sin herramientas de compilación, incluidos en el programa. Usa WebView2 en Windows y WebKitGTK en Linux.
+- La página solo muestra un estado y pide cambios. Las reglas y los límites están en Rust (`apps/desktop/src/app.rs`), que no sabe de ventanas y se prueba con los programas reales.
+- La página puede hacer tres cosas: recibir el estado, pedir un cambio y leer la imagen de fondo. No tiene acceso a archivos, a programas ni a Internet, y lo que viene de fuera se inserta como texto.
+
 ## Estructura prevista
 
 ```
@@ -124,6 +130,7 @@ crates/
   platform-windows/  monitor virtual y captura
   platform-linux/    portal, Hyprland, EVDI
 apps/
+  desktop/           aplicación con ventana, que maneja a los otros dos
   host/              programa del equipo principal
   receiver/          receptor para Windows y Linux
   android/           app Kotlin + núcleo Rust

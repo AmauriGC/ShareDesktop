@@ -295,14 +295,15 @@ fn initial_size(video: (u32, u32), screen: Option<PhysicalSize<u32>>) -> Physica
     let Some(screen) = screen.filter(|screen| screen.width > 0 && screen.height > 0) else {
         return PhysicalSize::new(width, height);
     };
-    if width <= screen.width && height <= screen.height {
-        return PhysicalSize::new(width, height);
-    }
-    // Deja sitio para la barra de título y la de tareas.
+    // Deja sitio para la barra de título y la de tareas. Una ventana del tamaño de la
+    // pantalla se sale por abajo.
     let available = (
         screen.width as usize * 9 / 10,
         screen.height as usize * 85 / 100,
     );
+    if width as usize <= available.0 && height as usize <= available.1 {
+        return PhysicalSize::new(width, height);
+    }
     let area = crate::scale::fit((width as usize, height as usize), available);
     PhysicalSize::new(area.width.max(1) as u32, area.height.max(1) as u32)
 }
@@ -323,6 +324,8 @@ mod tests {
         let reduced = initial_size(video, screen(1366, 768));
         assert!(reduced.width <= 1229 && reduced.height <= 652);
         assert!((reduced.width * 9 / 16).abs_diff(reduced.height) <= 1);
+        // Del mismo tamaño que la pantalla tampoco cabe.
+        assert!(initial_size(video, screen(1920, 1080)).height <= 918);
         assert_eq!(initial_size(video, screen(0, 0)).width, 1920);
     }
 }
