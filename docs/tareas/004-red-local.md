@@ -154,7 +154,7 @@ En un PR propio, después de integrar la parte A.
 - **Lo guardado sigue sirviendo**: se emparejó con los programas anteriores y se conectó con los nuevos sin repetirlo, también con un lado nuevo y otro anterior. Las claves no cambiaron. Queda una prueba automática con una clave de ejemplo del RFC 8032.
 - 120 pruebas pasan en Windows.
 - `ring` sigue escrito en `Cargo.lock` porque es una dependencia opcional de otros crates, pero no se compila: `cargo tree -i ring` no encuentra nada.
-- **Falta comprobar en la laptop Ubuntu** que compila sin instalar nada más. La documentación dice que CMake no hace falta, pero el CI no lo demuestra: sus equipos ya lo traen instalado.
+- **Comprobado por el usuario en la laptop Ubuntu**: compiló sin instalar nada más, las pruebas pasaron y se conectó con Windows sin emparejar de nuevo.
 - El CI admite `workflow_dispatch`. GitHub solo lo ofrece cuando el cambio está en `main`.
 
 ### Pendientes, dudas e ideas
