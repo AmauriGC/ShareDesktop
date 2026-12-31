@@ -20,7 +20,7 @@ Aplican a personas y a asistentes de IA. El detalle del flujo está en `CONTRIBU
 ## Código
 
 - Rust estable. Antes de integrar: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` y `cargo test`.
-- `unsafe` solo en los crates de plataforma, con un comentario `// SAFETY:` que lo justifique.
+- `unsafe` solo en los crates de plataforma, con un comentario `// SAFETY:` que lo justifique. Única excepción, autorizada por el usuario: la llamada de `crates/video` que silencia los avisos de OpenH264 al iniciarse.
 - Sin `unwrap()` ni `expect()` fuera de las pruebas.
 - El código de cada sistema operativo vive detrás de un trait. `protocol` no depende de ninguna plataforma.
 - Si hay retraso, los cuadros se descartan **antes** de codificarlos. Nunca se acumula una cola de video. Un cuadro ya codificado no se descarta, porque los siguientes dependen de él; si se pierde uno, se ignoran los demás hasta el próximo cuadro clave y se envía `RequestKeyframe`.

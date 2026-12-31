@@ -26,6 +26,7 @@ expect_used = "warn"
 [workspace.dependencies]
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["alloc", "aws-lc-sys"] }
 openh264 = "0.9.10"
+openh264-sys2 = "0.9.10"
 postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }

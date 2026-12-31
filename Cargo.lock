@@ -1584,6 +1584,7 @@ name = "sharedesktop-video"
 version = "0.1.0"
 dependencies = [
  "openh264",
+ "openh264-sys2",
 ]
 
 [[package]]

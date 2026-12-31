@@ -177,7 +177,7 @@ En un PR propio, después de integrar la parte A.
 
 ### Cambios respecto al plan y por qué
 
-- **Avisos de OpenH264: quedan 2 de 5. No está completo.** Tres se quitaron ajustando la configuración, y el video resultante es idéntico byte a byte. Los otros dos salen al iniciarse, antes de que la biblioteca permita silenciarlos. Evitarlo exige una llamada `unsafe` en `crates/video`, y la regla del repositorio solo lo permite en los crates de plataforma. Falta que el usuario decida.
+- **Avisos de OpenH264: ya no sale ninguno**, salvo con `--diagnostico`. Tres se quitaron ajustando la configuración, y el video resultante es idéntico byte a byte. Los otros dos salían al iniciarse y necesitan una llamada `unsafe` en `crates/video`, que el usuario autorizó como única excepción. Está anotada en `CLAUDE.md`. Añade `openh264-sys2` como dependencia directa (BSD-2-Clause), que ya venía con `openh264`.
 - Los 150 ms cuentan desde que el cuadro sale del códec, no desde la captura: así miden solo la red y el receptor.
 - «Por la red» puede contar de más: si la pantalla cambió una sola vez durante la espera, cuenta todos los turnos perdidos.
 
@@ -239,6 +239,5 @@ Son muestras cortas y con otras páginas que las de la 003, así que no se compa
 ### Pendientes, dudas e ideas
 
 - **Mediciones entre las dos laptops**: 60 s con texto y 60 s con animación, con la CPU de cada equipo. Las ejecuta el usuario.
-- Decidir si se permite el `unsafe` para los dos avisos que quedan.
 - Elegir 3, 4 o 6 con los datos del Wi-Fi.
 - Si la red está atascada del todo, el negro o el corte por olvido pueden tardar hasta 5 s más: es el plazo para enviar un mensaje.

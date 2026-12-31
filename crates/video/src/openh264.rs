@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::{ffi::c_int, num::NonZeroUsize};
 
 use openh264::{
     OpenH264API,
@@ -9,6 +9,7 @@ use openh264::{
     },
     formats::{YUVSlices, YUVSource},
 };
+use openh264_sys2::{ENCODER_OPTION_TRACE_LEVEL, WELS_LOG_QUIET};
 
 use crate::{Decoder, Encoded, Encoder, I420Frame, VideoError, check_size};
 
@@ -108,13 +109,36 @@ impl OpenH264Encoder {
         if threads > 1 {
             config = config.max_slice_len(MAX_SLICE_BYTES);
         }
+        let mut raw = RawEncoder::with_api_config(OpenH264API::from_source(), config)?;
+        silence(&mut raw)?;
         Ok(Self {
-            raw: RawEncoder::with_api_config(OpenH264API::from_source(), config)?,
+            raw,
             config,
             size: (width, height),
             started: false,
             keyframe_requested: false,
         })
+    }
+}
+
+/// Calla los avisos que OpenH264 escribe en la consola mientras se inicia. La
+/// configuración solo los apaga después, cuando ya salieron.
+#[allow(unsafe_code)]
+fn silence(raw: &mut RawEncoder) -> Result<(), VideoError> {
+    let mut level: c_int = WELS_LOG_QUIET;
+    // SAFETY: `raw` ya creó su codificador y es la única referencia a él. OpenH264
+    // admite esta opción antes de iniciarse, lee un `int` de `level`, que vive más que
+    // la llamada, y no guarda el puntero. El nivel de avisos no afecta al video.
+    let result = unsafe {
+        raw.raw_api()
+            .set_option(ENCODER_OPTION_TRACE_LEVEL, (&raw mut level).cast())
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(VideoError::Codec(format!(
+            "no se pudieron silenciar los avisos: {result}"
+        )))
     }
 }
 
