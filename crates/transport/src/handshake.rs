@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use sharedesktop_protocol::{
-    DisplayMode, Hello, Message, PROTOCOL_VERSION, ProtocolError, Welcome,
+    Codec, DisplayMode, Hello, Message, PROTOCOL_VERSION, ProtocolError, Welcome,
 };
 
 use crate::{Transport, TransportError};
@@ -50,6 +50,7 @@ pub fn server_handshake(
     let mode = choose(&hello);
     transport.send(&Message::Welcome(Welcome {
         version: PROTOCOL_VERSION,
+        codec: Codec::H264,
         mode,
     }))?;
     transport.set_deadline(None);

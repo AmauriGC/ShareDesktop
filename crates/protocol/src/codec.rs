@@ -1,7 +1,8 @@
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
-    DisplayMode, Hello, Message, MessageKind, PROTOCOL_VERSION, ProtocolError, VideoFrame, Welcome,
+    Codec, DisplayMode, Hello, Message, MessageKind, PROTOCOL_VERSION, ProtocolError, VideoFrame,
+    Welcome,
 };
 
 pub const HEADER_LEN: usize = 5;
@@ -44,6 +45,7 @@ pub fn encode(message: &Message, buf: &mut Vec<u8>) -> Result<(), ProtocolError>
         Message::Welcome(welcome) => {
             welcome.mode.validate()?;
             buf.extend_from_slice(&welcome.version.to_be_bytes());
+            buf.push(welcome.codec as u8);
             write_postcard(&welcome.mode, buf)?;
         }
         Message::Reject { reason } | Message::Bye { reason } => {
@@ -53,6 +55,7 @@ pub fn encode(message: &Message, buf: &mut Vec<u8>) -> Result<(), ProtocolError>
         Message::VideoFrame(frame) => {
             buf.extend_from_slice(&frame.sequence.to_be_bytes());
             buf.extend_from_slice(&frame.timestamp_us.to_be_bytes());
+            buf.extend_from_slice(&frame.sent_us.to_be_bytes());
             buf.push(if frame.keyframe { FLAG_KEYFRAME } else { 0 });
             buf.extend_from_slice(&frame.data);
         }
@@ -86,9 +89,15 @@ pub fn decode(kind: MessageKind, payload: &[u8]) -> Result<Message, ProtocolErro
         }
         MessageKind::Welcome => {
             let (version, rest) = split_version(payload)?;
+            let (&codec, rest) = rest.split_first().ok_or(ProtocolError::Truncated)?;
+            let codec = Codec::try_from(codec)?;
             let mode: DisplayMode = read_postcard(rest)?;
             mode.validate()?;
-            Message::Welcome(Welcome { version, mode })
+            Message::Welcome(Welcome {
+                version,
+                codec,
+                mode,
+            })
         }
         MessageKind::Reject => Message::Reject {
             reason: read_reason(payload)?,
@@ -150,6 +159,9 @@ fn read_video(payload: &[u8]) -> Result<VideoFrame, ProtocolError> {
     let (timestamp, rest) = rest
         .split_first_chunk::<8>()
         .ok_or(ProtocolError::Truncated)?;
+    let (sent, rest) = rest
+        .split_first_chunk::<8>()
+        .ok_or(ProtocolError::Truncated)?;
     let (flags, data) = rest.split_first().ok_or(ProtocolError::Truncated)?;
     if flags & !FLAG_KEYFRAME != 0 {
         return Err(ProtocolError::InvalidField("indicadores de video"));
@@ -157,6 +169,7 @@ fn read_video(payload: &[u8]) -> Result<VideoFrame, ProtocolError> {
     Ok(VideoFrame {
         sequence: u64::from_be_bytes(*sequence),
         timestamp_us: u64::from_be_bytes(*timestamp),
+        sent_us: u64::from_be_bytes(*sent),
         keyframe: flags & FLAG_KEYFRAME != 0,
         data: data.to_vec(),
     })

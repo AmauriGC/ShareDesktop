@@ -1,86 +1,149 @@
-use std::{fmt, time::Duration};
+use std::{
+    collections::VecDeque,
+    fmt,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use sharedesktop_transport::Histogram;
 
 use crate::sequence::Step;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Transport,
+    Decode,
+    Convert,
+    Draw,
+    /// Desde que se empieza a generar hasta que la imagen se entrega a la
+    /// ventana o, sin ventana, hasta que se decodifica.
+    Total,
+}
+
+const STAGES: [(Stage, &str); 5] = [
+    (Stage::Transport, "transportar"),
+    (Stage::Decode, "decodificar"),
+    (Stage::Convert, "convertir"),
+    (Stage::Draw, "dibujar"),
+    (Stage::Total, "total"),
+];
+
+/// Segundos que se comparan al principio y al final para ver si hay retraso.
+const TREND_LEN: usize = 10;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Counters {
+    pub frames: u64,
+    /// Recibidos, pero inservibles hasta el siguiente cuadro clave.
+    pub ignored: u64,
+    pub gaps: u64,
+    pub missing: u64,
+    pub decode_errors: u64,
+    /// Decodificados, pero reemplazados por otro más nuevo antes de mostrarse.
+    pub replaced: u64,
+    pub bytes: u64,
+}
 
 /// Datos desde el último informe.
 #[derive(Debug, Default)]
 pub struct Window {
     counters: Counters,
-    latencies_us: Vec<u64>,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-struct Counters {
-    frames: u64,
-    ignored: u64,
-    gaps: u64,
-    missing: u64,
-    bytes: u64,
+    times: [Vec<u64>; STAGES.len()],
 }
 
 impl Window {
-    pub fn record(&mut self, bytes: usize, latency_us: u64, step: &Step) {
+    pub fn record_frame(&mut self, bytes: usize, step: &Step) {
         let counters = &mut self.counters;
         counters.frames += 1;
         counters.ignored += u64::from(!step.usable);
         counters.gaps += u64::from(step.missing > 0);
         counters.missing = counters.missing.saturating_add(step.missing);
         counters.bytes += bytes as u64;
-        self.latencies_us.push(latency_us);
     }
 
-    pub fn report(mut self, elapsed: Duration) -> String {
-        self.latencies_us.sort_unstable();
-        let percentile = |percent| {
-            let index = rank(self.latencies_us.len() as u64, percent).saturating_sub(1);
-            self.latencies_us.get(index as usize).copied()
+    pub fn record_decode_error(&mut self) {
+        self.counters.decode_errors += 1;
+    }
+
+    pub fn record_replaced(&mut self) {
+        self.counters.replaced += 1;
+    }
+
+    pub fn record(&mut self, stage: Stage, us: u64) {
+        self.times[stage as usize].push(us);
+    }
+
+    pub fn report(&mut self, elapsed: Duration) -> String {
+        let total = &mut self.times[Stage::Total as usize];
+        total.sort_unstable();
+        let percentile = |percent: usize| {
+            let rank = (total.len() * percent).div_ceil(100);
+            total.get(rank.saturating_sub(1)).copied()
         };
         format!(
-            "cuadros {} | saltos {} | {:.1} Mbps | p50 {} | p99 {}",
+            "cuadros {} | saltos {} | errores {} | {:.1} Mbps | total p50 {} | p99 {}",
             self.counters.frames,
             self.counters.gaps,
+            self.counters.decode_errors,
             mbps(self.counters.bytes, elapsed),
             Millis(percentile(50)),
             Millis(percentile(99)),
         )
     }
+
+    fn total_median(&self) -> Option<u64> {
+        let mut total = self.times[Stage::Total as usize].clone();
+        total.sort_unstable();
+        total.get(total.len() / 2).copied()
+    }
 }
 
-/// Histograma de toda la sesión: ocupa lo mismo dure lo que dure.
-#[derive(Debug)]
+/// Lo comparten el hilo que decodifica, la ventana y el que informa.
+#[derive(Debug, Default, Clone)]
+pub struct SharedWindow(Arc<Mutex<Window>>);
+
+impl SharedWindow {
+    pub fn lock(&self) -> MutexGuard<'_, Window> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn take(&self) -> Window {
+        std::mem::take(&mut *self.lock())
+    }
+}
+
+/// Datos de toda la sesión.
+#[derive(Debug, Default)]
 pub struct Total {
     counters: Counters,
-    /// Una casilla por microsegundo. La última agrupa todo lo que tarda más.
-    histogram: Vec<u64>,
-    max_us: u64,
-}
-
-const HISTOGRAM_LEN: usize = 100_001;
-
-impl Default for Total {
-    fn default() -> Self {
-        Self {
-            counters: Counters::default(),
-            histogram: vec![0; HISTOGRAM_LEN],
-            max_us: 0,
-        }
-    }
+    times: [Histogram; STAGES.len()],
+    first_medians: Vec<u64>,
+    last_medians: VecDeque<u64>,
 }
 
 impl Total {
     pub fn add(&mut self, window: &Window) {
-        self.counters.frames += window.counters.frames;
-        self.counters.ignored += window.counters.ignored;
-        self.counters.gaps += window.counters.gaps;
-        self.counters.missing = self
-            .counters
-            .missing
-            .saturating_add(window.counters.missing);
-        self.counters.bytes += window.counters.bytes;
-        for &latency in &window.latencies_us {
-            let index = usize::try_from(latency).unwrap_or(usize::MAX);
-            self.histogram[index.min(HISTOGRAM_LEN - 1)] += 1;
-            self.max_us = self.max_us.max(latency);
+        let (total, new) = (&mut self.counters, &window.counters);
+        total.frames += new.frames;
+        total.ignored += new.ignored;
+        total.gaps += new.gaps;
+        total.missing = total.missing.saturating_add(new.missing);
+        total.decode_errors += new.decode_errors;
+        total.replaced += new.replaced;
+        total.bytes += new.bytes;
+        for (histogram, times) in self.times.iter_mut().zip(&window.times) {
+            for &us in times {
+                histogram.record(us);
+            }
+        }
+        if let Some(median) = window.total_median() {
+            if self.first_medians.len() < TREND_LEN {
+                self.first_medians.push(median);
+            }
+            if self.last_medians.len() == TREND_LEN {
+                self.last_medians.pop_front();
+            }
+            self.last_medians.push_back(median);
         }
     }
 
@@ -88,52 +151,57 @@ impl Total {
         Summary {
             reason,
             elapsed,
-            frames: self.counters.frames,
-            ignored: self.counters.ignored,
-            gaps: self.counters.gaps,
-            missing: self.counters.missing,
+            counters: self.counters,
             mbps: mbps(self.counters.bytes, elapsed),
-            p50_us: self.percentile(50),
-            p99_us: self.percentile(99),
-            max_us: (self.counters.frames > 0).then_some(self.max_us),
+            stages: self.times.each_ref().map(|times| {
+                Some(StageTimes {
+                    p50_us: times.percentile(50)?,
+                    p99_us: times.percentile(99)?,
+                    max_us: times.max_us()?,
+                })
+            }),
+            first_total_us: average(self.first_medians.iter()),
+            last_total_us: average(self.last_medians.iter()),
         }
     }
+}
 
-    fn percentile(&self, percent: u64) -> Option<u64> {
-        let target = rank(self.counters.frames, percent);
-        let mut seen = 0;
-        for (index, &count) in self.histogram.iter().enumerate() {
-            seen += count;
-            if count > 0 && seen >= target {
-                // La última casilla no tiene un valor exacto: se da el máximo.
-                return Some(if index == HISTOGRAM_LEN - 1 {
-                    self.max_us
-                } else {
-                    index as u64
-                });
-            }
-        }
-        None
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StageTimes {
+    pub p50_us: u64,
+    pub p99_us: u64,
+    pub max_us: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub reason: String,
     pub elapsed: Duration,
-    pub frames: u64,
-    /// Recibidos, pero inservibles hasta el siguiente cuadro clave.
-    pub ignored: u64,
-    pub gaps: u64,
-    pub missing: u64,
+    pub counters: Counters,
     pub mbps: f64,
-    pub p50_us: Option<u64>,
-    pub p99_us: Option<u64>,
-    pub max_us: Option<u64>,
+    stages: [Option<StageTimes>; STAGES.len()],
+    /// Media de la mediana del total en los primeros y últimos segundos.
+    first_total_us: Option<u64>,
+    last_total_us: Option<u64>,
+}
+
+impl Summary {
+    pub fn stage(&self, stage: Stage) -> Option<StageTimes> {
+        self.stages[stage as usize]
+    }
+
+    /// El total subió más de la mitad y al menos 2 ms: se acumula retraso.
+    pub fn is_falling_behind(&self) -> bool {
+        match (self.first_total_us, self.last_total_us) {
+            (Some(first), Some(last)) => last > first.saturating_add((first / 2).max(2000)),
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let counters = &self.counters;
         writeln!(
             f,
             "Sesión terminada: {:?} tras {:.1} s",
@@ -142,15 +210,36 @@ impl fmt::Display for Summary {
         )?;
         writeln!(
             f,
-            "cuadros {} | ignorados {} | saltos {} (faltan {}) | {:.1} Mbps",
-            self.frames, self.ignored, self.gaps, self.missing, self.mbps
+            "cuadros {} | ignorados {} | saltos {} (faltan {}) | errores {} | reemplazados {} | {:.1} Mbps",
+            counters.frames,
+            counters.ignored,
+            counters.gaps,
+            counters.missing,
+            counters.decode_errors,
+            counters.replaced,
+            self.mbps
         )?;
+        for (stage, name) in STAGES {
+            if let Some(times) = self.stage(stage) {
+                writeln!(
+                    f,
+                    "{name:<12} p50 {} | p99 {} | máximo {}",
+                    Millis(Some(times.p50_us)),
+                    Millis(Some(times.p99_us)),
+                    Millis(Some(times.max_us))
+                )?;
+            }
+        }
         write!(
             f,
-            "latencia p50 {} | p99 {} | máxima {}",
-            Millis(self.p50_us),
-            Millis(self.p99_us),
-            Millis(self.max_us)
+            "total al principio {} | al final {} | {}",
+            Millis(self.first_total_us),
+            Millis(self.last_total_us),
+            if self.is_falling_behind() {
+                "SE ACUMULA RETRASO"
+            } else {
+                "estable"
+            }
         )
     }
 }
@@ -166,9 +255,10 @@ impl fmt::Display for Millis {
     }
 }
 
-/// Posición, desde 1, del percentil en una lista ordenada.
-fn rank(count: u64, percent: u64) -> u64 {
-    count.saturating_mul(percent).div_ceil(100)
+fn average<'a>(values: impl ExactSizeIterator<Item = &'a u64>) -> Option<u64> {
+    let count = values.len() as u128;
+    let sum: u128 = values.map(|&value| u128::from(value)).sum();
+    u64::try_from(sum.checked_div(count)?).ok()
 }
 
 fn mbps(bytes: u64, elapsed: Duration) -> f64 {
@@ -189,11 +279,13 @@ mod tests {
         usable: true,
         request_keyframe: false,
     };
+    const SECOND: Duration = Duration::from_secs(1);
 
-    fn window(latencies: impl Iterator<Item = u64>) -> Window {
+    fn window(totals: impl Iterator<Item = u64>) -> Window {
         let mut window = Window::default();
-        for latency in latencies {
-            window.record(1_250, latency, &GOOD);
+        for us in totals {
+            window.record_frame(1_250, &GOOD);
+            window.record(Stage::Total, us);
         }
         window
     }
@@ -203,32 +295,34 @@ mod tests {
         let mut total = Total::default();
         total.add(&window((1..=60).rev()));
         total.add(&window(61..=100));
-        let summary = total.summary(Duration::from_secs(1), "fin".into());
-        assert_eq!(summary.frames, 100);
-        assert_eq!((summary.p50_us, summary.p99_us), (Some(50), Some(99)));
-        assert_eq!(summary.max_us, Some(100));
-        assert!((summary.mbps - 1.0).abs() < 1e-9);
-
-        let report = window((1..=100).rev()).report(Duration::from_secs(1));
+        let summary = total.summary(SECOND, "fin".into());
+        assert_eq!(summary.counters.frames, 100);
         assert_eq!(
-            report,
-            "cuadros 100 | saltos 0 | 1.0 Mbps | p50 0.050 ms | p99 0.099 ms"
+            summary.stage(Stage::Total),
+            Some(StageTimes {
+                p50_us: 50,
+                p99_us: 99,
+                max_us: 100
+            })
+        );
+        assert_eq!(summary.stage(Stage::Draw), None);
+        assert!((summary.mbps - 1.0).abs() < 1e-9);
+        assert_eq!(
+            window((1..=100).rev()).report(SECOND),
+            "cuadros 100 | saltos 0 | errores 0 | 1.0 Mbps | total p50 0.050 ms | p99 0.099 ms"
         );
     }
 
     #[test]
-    fn sin_cuadros_y_con_latencias_enormes() {
+    fn sin_cuadros() {
         assert!(
             Window::default()
                 .report(Duration::ZERO)
                 .contains("sin datos")
         );
-        let mut total = Total::default();
-        let empty = total.summary(Duration::ZERO, String::new());
-        assert_eq!((empty.p50_us, empty.max_us), (None, None));
-        total.add(&window([5, u64::MAX].into_iter()));
-        let summary = total.summary(Duration::from_secs(1), String::new());
-        assert_eq!((summary.p50_us, summary.p99_us), (Some(5), Some(u64::MAX)));
+        let summary = Total::default().summary(Duration::ZERO, String::new());
+        assert_eq!(summary.stage(Stage::Total), None);
+        assert!(!summary.is_falling_behind());
     }
 
     #[test]
@@ -239,11 +333,28 @@ mod tests {
             usable: false,
             request_keyframe: true,
         };
-        lost.record(10, 1, &gap);
-        lost.record(10, 1, &GOOD);
+        lost.record_frame(10, &gap);
+        lost.record_frame(10, &GOOD);
         let mut total = Total::default();
         total.add(&lost);
-        let summary = total.summary(Duration::from_secs(1), String::new());
-        assert_eq!((summary.gaps, summary.missing, summary.ignored), (1, 3, 1));
+        let counters = total.summary(SECOND, String::new()).counters;
+        assert_eq!(
+            (counters.gaps, counters.missing, counters.ignored),
+            (1, 3, 1)
+        );
+    }
+
+    #[test]
+    fn detecta_retraso_que_crece() {
+        let behind = |step: u64| {
+            let mut total = Total::default();
+            for second in 0..30 {
+                total.add(&window([8_000 + second * step].into_iter()));
+            }
+            total.summary(SECOND, String::new()).is_falling_behind()
+        };
+        assert!(!behind(0));
+        assert!(!behind(50));
+        assert!(behind(1_000));
     }
 }

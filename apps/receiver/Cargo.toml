@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 sharedesktop-protocol.workspace = true
 sharedesktop-transport.workspace = true
+sharedesktop-video.workspace = true
+softbuffer.workspace = true
+winit.workspace = true
 
 [lints]
 workspace = true

@@ -21,9 +21,17 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 [workspace.dependencies]
+openh264 = "0.9.10"
 postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 sharedesktop-protocol = { path = "crates/protocol" }
 sharedesktop-receiver = { path = "apps/receiver" }
 sharedesktop-transport = { path = "crates/transport" }
+sharedesktop-video = { path = "crates/video" }
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+
+# Sin optimizar, el códec no alcanza 60 cuadros por segundo ni en desarrollo.
+[profile.dev.package.openh264-sys2]
+opt-level = 3

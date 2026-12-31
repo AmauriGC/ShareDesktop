@@ -41,13 +41,13 @@ fn saludo_correcto() {
 #[test]
 fn version_distinta_recibe_reject_con_motivo() {
     let (mut client, mut server) = pair();
-    // Hello de la versión 2, con un contenido que la versión 1 no entiende.
-    client.write_all(&[1, 0, 0, 0, 4, 0, 2, 255, 255]).unwrap();
+    // Hello de la versión 3, con un contenido que la versión 2 no entiende.
+    client.write_all(&[1, 0, 0, 0, 4, 0, 3, 255, 255]).unwrap();
     let result = server_handshake(&mut server, |hello| hello.mode);
     assert!(matches!(
         result,
         Err(TransportError::Protocol(ProtocolError::UnsupportedVersion(
-            2
+            3
         )))
     ));
     drop(server);
@@ -58,7 +58,7 @@ fn version_distinta_recibe_reject_con_motivo() {
     let reason = String::from_utf8_lossy(&reply[6..]);
     assert_eq!(
         reason,
-        "versión de protocolo 2 no compatible; se necesita la 1"
+        "versión de protocolo 3 no compatible; se necesita la 2"
     );
 }
 

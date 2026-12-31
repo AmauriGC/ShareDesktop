@@ -1,0 +1,127 @@
+use std::{
+    net::SocketAddr,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+use sharedesktop_protocol::{DisplayMode, Message};
+use sharedesktop_transport::{
+    Connection, HANDSHAKE_TIMEOUT, Notice, TcpTransport, TransportError, client_handshake, now_us,
+};
+use sharedesktop_video::VideoError;
+
+use crate::{
+    Options,
+    decode::{Output, VideoPipeline},
+    stats::{SharedWindow, Summary, Total},
+};
+
+const REPORT_INTERVAL: Duration = Duration::from_secs(1);
+/// Tiempo máximo que tarda en notarse que se cerró la ventana.
+const STOP_INTERVAL: Duration = Duration::from_millis(50);
+
+/// El host decide la resolución; de aquí solo respeta la frecuencia.
+const REQUESTED_MODE: DisplayMode = DisplayMode {
+    width: 1920,
+    height: 1080,
+    refresh_mhz: 60_000,
+};
+
+/// Conexión completa con el host. Termina al cumplirse el tiempo, cuando `stop`
+/// es verdadero o cuando el host se despide.
+pub fn run_session(
+    addr: SocketAddr,
+    options: &Options,
+    stats: &SharedWindow,
+    stop: &AtomicBool,
+    make_output: impl FnOnce(DisplayMode) -> Option<Output>,
+) -> Result<Summary, TransportError> {
+    let mut transport = TcpTransport::connect(addr, HANDSHAKE_TIMEOUT)?;
+    let mode = client_handshake(
+        &mut transport,
+        "sharedesktop-receiver".into(),
+        REQUESTED_MODE,
+    )?;
+    println!(
+        "Conectado: {}x{} a {} mHz",
+        mode.width, mode.height, mode.refresh_mhz
+    );
+
+    let size = (mode.width.into(), mode.height.into());
+    let output = make_output(mode);
+    let mut pipeline = VideoPipeline::new(size, stats.clone(), output).map_err(internal)?;
+    let start = Instant::now();
+    let mut connection = Connection::start(Box::new(transport), move |message| match message {
+        Message::VideoFrame(frame) => {
+            let request_keyframe = pipeline.on_frame(&frame).map_err(internal)?;
+            Ok(request_keyframe.then_some(Notice::Keyframe))
+        }
+        other => Err(TransportError::Unexpected(other.kind())),
+    })?;
+
+    let mut total = Total::default();
+    let end = options.duration.map(|duration| start + duration);
+    let result = report_loop(&mut connection, stats, &mut total, start, end, stop);
+    let elapsed = start.elapsed();
+    total.add(&stats.take());
+    let reason = match result {
+        Ok(End::Host(reason)) => reason,
+        Ok(End::Receiver(reason)) => {
+            connection.finish("el receptor terminó")?;
+            reason.into()
+        }
+        Err(error) => connection.settle(error)?,
+    };
+    Ok(total.summary(elapsed, reason))
+}
+
+fn internal(error: VideoError) -> TransportError {
+    TransportError::Internal(error.to_string())
+}
+
+enum End {
+    Host(String),
+    Receiver(&'static str),
+}
+
+fn report_loop(
+    connection: &mut Connection,
+    stats: &SharedWindow,
+    total: &mut Total,
+    start: Instant,
+    end: Option<Instant>,
+    stop: &AtomicBool,
+) -> Result<End, TransportError> {
+    let mut last_report = start;
+    loop {
+        let next_report = last_report + REPORT_INTERVAL;
+        let wake = end.map_or(next_report, |end| end.min(next_report));
+        let timeout = wake.saturating_duration_since(Instant::now());
+        match connection.wait(timeout.min(STOP_INTERVAL)) {
+            None => {}
+            Some(Notice::ReplyPong(timestamp_us)) => {
+                connection.send(&Message::Pong { timestamp_us })?;
+            }
+            Some(Notice::Keyframe) => connection.send(&Message::RequestKeyframe)?,
+            Some(Notice::Bye(reason)) => return Ok(End::Host(reason)),
+            Some(Notice::Failed(error)) => return Err(error),
+        }
+
+        let now = Instant::now();
+        if now >= next_report {
+            let mut window = stats.take();
+            total.add(&window);
+            println!("{}", window.report(now - last_report));
+            last_report = now;
+            connection.send(&Message::Ping {
+                timestamp_us: now_us(),
+            })?;
+        }
+        if stop.load(Ordering::Relaxed) {
+            return Ok(End::Receiver("ventana cerrada"));
+        }
+        if end.is_some_and(|end| now >= end) {
+            return Ok(End::Receiver("tiempo cumplido"));
+        }
+    }
+}

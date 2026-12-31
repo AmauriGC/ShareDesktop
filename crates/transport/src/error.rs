@@ -11,6 +11,8 @@ pub enum TransportError {
     Unexpected(MessageKind),
     Protocol(ProtocolError),
     Io(io::Error),
+    /// Fallo de este programa, ajeno a la conexión.
+    Internal(String),
 }
 
 impl fmt::Display for TransportError {
@@ -22,6 +24,7 @@ impl fmt::Display for TransportError {
             Self::Rejected(reason) => write!(f, "el host rechazó la conexión: {reason:?}"),
             Self::Unexpected(kind) => write!(f, "mensaje inesperado: {kind:?}"),
             Self::Protocol(error) => write!(f, "error de protocolo: {error}"),
+            Self::Internal(message) => write!(f, "{message}"),
             Self::Io(error) => write!(f, "error de red: {error}"),
         }
     }
