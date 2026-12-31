@@ -1,6 +1,6 @@
 # 002 - Primera imagen en pantalla
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/primera-imagen`
 - Depende de: 001 terminada
 
@@ -135,10 +135,11 @@ Equipo: Intel Core Ultra 5 225H (14 núcleos), Windows 11, corriente alterna, pl
 - El total no incluye el tiempo físico de la pantalla.
 - **El patrón es un caso fácil**: casi todo está quieto y ocupa muy poco. Con una textura en movimiento en toda la imagen (`medir_codec`), codificar 1080p sube a 4,36 ms de p50 y 12,94 ms de p99, y aun así son solo 2,8 Mbps. Falta medir contenido real de escritorio y tasas cercanas a 20 Mbps.
 - Ventana comprobada con órdenes enviadas por un script y capturas de su contenido: colores, bordes negros en una ventana casi cuadrada, minimizar y restaurar, `F11` de ida y vuelta, y `Esc` con cierre en 74 ms y `Bye`.
+- CI en Windows y Linux: [ejecución en verde](https://github.com/AmauriGC/ShareDesktop/actions/runs/52908306349).
 - El usuario vio la ventana y confirmó que la fluidez, los colores, redimensionar, minimizar, `F11` y `Esc` funcionan bien.
 
 ### Pendientes, dudas e ideas
 
-- No se ha probado en Linux: lo comprobará el CI. Ahí la ventana solo se compila.
+- En Linux, la ventana solo se compila en el CI: todavía no se ha abierto ahí.
 - 1080p a 60 funciona por software en este equipo con contenido fácil. La GPU se justificaría por el contenido real, el consumo y varias pantallas a la vez, no por este dato.
 - Al ampliar se usa el píxel más cercano, así que la imagen se ve algo dentada. Suavizar queda para la GPU.
