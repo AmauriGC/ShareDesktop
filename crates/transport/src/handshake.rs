@@ -1,13 +1,22 @@
 use std::time::{Duration, Instant};
 
 use sharedesktop_protocol::{
-    Codec, DisplayMode, Hello, Message, PROTOCOL_VERSION, ProtocolError, Welcome,
+    Codec, DisplayMode, Hello, MIN_PROTOCOL_VERSION, Message, PROTOCOL_VERSION, ProtocolError,
+    Welcome,
 };
 
 use crate::{Transport, TransportError};
 
 /// Plazo para completar todo el saludo.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Funciones opcionales que tiene este programa. Todavía ninguna: esta lista es
+/// lo que permitirá añadirlas sin romper con los equipos sin actualizar.
+const CAPABILITIES: &[&str] = &[];
+
+fn capabilities() -> Vec<String> {
+    CAPABILITIES.iter().map(ToString::to_string).collect()
+}
 
 /// Saludo del receptor. Devuelve el modo elegido por el host.
 pub fn client_handshake(
@@ -16,52 +25,52 @@ pub fn client_handshake(
     mode: DisplayMode,
 ) -> Result<DisplayMode, TransportError> {
     transport.set_deadline(Some(Instant::now() + HANDSHAKE_TIMEOUT));
-    transport.send(&Message::Hello(Hello {
+    let sent = transport.send(&Message::Hello(Hello {
         version: PROTOCOL_VERSION,
+        min_version: MIN_PROTOCOL_VERSION,
         name,
         mode,
-    }))?;
-    let welcome = match transport.recv()? {
-        Message::Welcome(welcome) => welcome,
-        Message::Reject { reason } => return Err(TransportError::Rejected(reason)),
-        other => return Err(TransportError::Unexpected(other.kind())),
+        capabilities: capabilities(),
+    }));
+    // Aunque el envío falle, el host pudo dejar dicho por qué rechazó la conexión.
+    let welcome = match (transport.recv(), sent) {
+        (Ok(Message::Welcome(welcome)), Ok(())) => welcome,
+        (Ok(Message::Reject { reason }), _) => return Err(TransportError::Rejected(reason)),
+        (_, Err(error)) | (Err(error), _) => return Err(error),
+        (Ok(other), _) => return Err(TransportError::Unexpected(other.kind())),
     };
     transport.set_deadline(None);
     Ok(welcome.mode)
 }
 
-/// Saludo del host. `choose` decide el modo a partir de lo que pide el receptor, o
-/// da el motivo para rechazarlo.
-pub fn server_handshake(
-    transport: &mut dyn Transport,
-    choose: impl FnOnce(&Hello) -> Result<DisplayMode, String>,
-) -> Result<(Hello, DisplayMode), TransportError> {
-    transport.set_deadline(Some(Instant::now() + HANDSHAKE_TIMEOUT));
-    let hello = match transport.recv() {
-        Ok(Message::Hello(hello)) => hello,
-        Ok(other) => return Err(TransportError::Unexpected(other.kind())),
+/// Primera parte del saludo del host. El plazo lo pone quien llama.
+pub fn receive_hello(transport: &mut dyn Transport) -> Result<Hello, TransportError> {
+    match transport.recv() {
+        Ok(Message::Hello(hello)) => Ok(hello),
+        Ok(other) => Err(TransportError::Unexpected(other.kind())),
         Err(TransportError::Protocol(error @ ProtocolError::UnsupportedVersion(_))) => {
-            transport.send(&Message::Reject {
-                reason: error.to_string(),
-            })?;
-            return Err(error.into());
+            reject(transport, &error.to_string())?;
+            Err(error.into())
         }
-        Err(error) => return Err(error),
-    };
-    let mode = match choose(&hello) {
-        Ok(mode) => mode,
-        Err(reason) => {
-            transport.send(&Message::Reject {
-                reason: reason.clone(),
-            })?;
-            return Err(TransportError::Internal(reason));
-        }
-    };
+        Err(error) => Err(error),
+    }
+}
+
+pub fn send_welcome(
+    transport: &mut dyn Transport,
+    mode: DisplayMode,
+) -> Result<(), TransportError> {
     transport.send(&Message::Welcome(Welcome {
         version: PROTOCOL_VERSION,
+        min_version: MIN_PROTOCOL_VERSION,
         codec: Codec::H264,
         mode,
-    }))?;
-    transport.set_deadline(None);
-    Ok((hello, mode))
+        capabilities: capabilities(),
+    }))
+}
+
+pub fn reject(transport: &mut dyn Transport, reason: &str) -> Result<(), TransportError> {
+    transport.send(&Message::Reject {
+        reason: reason.into(),
+    })
 }

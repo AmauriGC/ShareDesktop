@@ -3,8 +3,9 @@
 
 use proptest::prelude::*;
 use sharedesktop_protocol::{
-    Codec, DisplayMode, HEADER_LEN, Header, Hello, MAX_CONTROL_LEN, MAX_VIDEO_LEN, Message,
-    MessageKind, PROTOCOL_VERSION, ProtocolError, VideoFrame, Welcome, decode, encode,
+    Codec, DisplayMode, FrameDone, HEADER_LEN, Header, Hello, MAX_CAPABILITIES, MAX_CAPABILITY_LEN,
+    MAX_VIDEO_LEN, MIN_PROTOCOL_VERSION, Message, MessageKind, PROTOCOL_VERSION, ProtocolError,
+    Role, VideoFrame, Welcome, decode, encode, shared_capabilities,
 };
 
 const MODE: DisplayMode = DisplayMode {
@@ -17,21 +18,23 @@ fn all_messages() -> Vec<Message> {
     vec![
         Message::Hello(Hello {
             version: PROTOCOL_VERSION,
+            min_version: MIN_PROTOCOL_VERSION,
             name: "Portátil de prueba".into(),
             mode: MODE,
+            capabilities: vec!["audio".into(), "portapapeles".into()],
         }),
         Message::Welcome(Welcome {
             version: PROTOCOL_VERSION,
+            min_version: MIN_PROTOCOL_VERSION,
             codec: Codec::H264,
             mode: MODE,
+            capabilities: Vec::new(),
         }),
         Message::Reject {
             reason: "ocupado".into(),
         },
         Message::VideoFrame(VideoFrame {
             sequence: u64::MAX,
-            timestamp_us: 1_234_567,
-            sent_us: 1_234_999,
             keyframe: true,
             data: vec![7; 1000],
         }),
@@ -43,6 +46,14 @@ fn all_messages() -> Vec<Message> {
         Message::Bye {
             reason: "fin".into(),
         },
+        Message::FrameDone(FrameDone {
+            sequence: u64::MAX,
+            shown: true,
+            receiver_us: 4_321,
+        }),
+        Message::PairKey(vec![9; 33]),
+        Message::PairConfirm([3; 32]),
+        Message::PairName("Otro portátil".into()),
     ]
 }
 
@@ -56,7 +67,13 @@ fn decode_whole(bytes: &[u8]) -> Result<Message, ProtocolError> {
     let (header, payload) = bytes
         .split_first_chunk::<HEADER_LEN>()
         .ok_or(ProtocolError::Truncated)?;
-    let header = Header::parse(*header)?;
+    let header = [Role::Host, Role::Receiver, Role::Pairing]
+        .into_iter()
+        .find_map(|role| match Header::parse(*header, role) {
+            Err(ProtocolError::NotAllowed(_)) => None,
+            result => Some(result),
+        })
+        .unwrap()?;
     let payload = payload.get(..header.len).ok_or(ProtocolError::Truncated)?;
     decode(header.kind, payload)
 }
@@ -79,38 +96,43 @@ fn ida_y_vuelta_de_todos_los_mensajes() {
 #[test]
 fn bytes_exactos_del_saludo() {
     let hello = Message::Hello(Hello {
-        version: 2,
+        version: 3,
+        min_version: 3,
         name: "PC".into(),
         mode: DisplayMode {
             width: 1920,
             height: 1080,
             refresh_mhz: 60_000,
         },
+        capabilities: vec!["x".into()],
     });
     assert_eq!(
         encoded(&hello),
         [
-            1, 0, 0, 0, 12, // cabecera
-            0, 2, // versión
+            1, 0, 0, 0, 17, // cabecera
+            0, 3, 0, 3, // versión y versión mínima
             2, b'P', b'C', // nombre
             0x80, 0x0f, // 1920
             0xb8, 0x08, // 1080
             0xe0, 0xd4, 0x03, // 60 000 mHz
+            1, 1, b'x', // capacidades
         ]
     );
     let welcome = Message::Welcome(Welcome {
-        version: 2,
+        version: 3,
+        min_version: 3,
         codec: Codec::H264,
         mode: DisplayMode {
             width: 1920,
             height: 1080,
             refresh_mhz: 60_000,
         },
+        capabilities: Vec::new(),
     });
     assert_eq!(
         encoded(&welcome),
         [
-            2, 0, 0, 0, 10, 0, 2, 1, 0x80, 0x0f, 0xb8, 0x08, 0xe0, 0xd4, 0x03
+            2, 0, 0, 0, 13, 0, 3, 0, 3, 1, 0x80, 0x0f, 0xb8, 0x08, 0xe0, 0xd4, 0x03, 0
         ]
     );
     let reject = Message::Reject {
@@ -133,7 +155,9 @@ fn mensaje_truncado_en_cada_posicion() {
         // Contenido corto con una cabecera coherente. Un video sin datos es válido.
         let payload = &bytes[HEADER_LEN..];
         let required = match message {
-            Message::VideoFrame(_) => 25,
+            Message::VideoFrame(_) => 9,
+            // Cualquier longitud hasta el máximo tiene un formato correcto.
+            Message::PairKey(_) => 1,
             _ => payload.len(),
         };
         for end in 0..required {
@@ -143,21 +167,112 @@ fn mensaje_truncado_en_cada_posicion() {
 }
 
 #[test]
-fn longitud_excesiva() {
-    let control = MessageKind::Hello as u8;
-    let video = MessageKind::VideoFrame as u8;
-    assert!(Header::parse(header(control, MAX_CONTROL_LEN)).is_ok());
-    assert!(Header::parse(header(video, MAX_VIDEO_LEN)).is_ok());
-    for (kind, max) in [(control, MAX_CONTROL_LEN), (video, MAX_VIDEO_LEN)] {
+fn cada_lado_acepta_solo_lo_suyo() {
+    let limits = |kind: MessageKind| {
+        [Role::Host, Role::Receiver, Role::Pairing].map(|role| {
+            (0..=MAX_VIDEO_LEN.ilog2())
+                .rev()
+                .map(|power| 1_usize << power)
+                .find(|&len| Header::parse(header(kind as u8, len), role).is_ok())
+        })
+    };
+    const K: usize = 1024;
+    for (kind, expected) in [
+        (MessageKind::Hello, [Some(4 * K), None, None]),
+        (MessageKind::Welcome, [None, Some(64 * K), None]),
+        (MessageKind::Reject, [None, Some(64 * K), Some(K)]),
+        (MessageKind::VideoFrame, [None, Some(MAX_VIDEO_LEN), None]),
+        (MessageKind::RequestKeyframe, [Some(4 * K), None, None]),
+        (MessageKind::Ping, [Some(4 * K), Some(64 * K), None]),
+        (MessageKind::Pong, [Some(4 * K), Some(64 * K), None]),
+        (MessageKind::Bye, [Some(4 * K), Some(64 * K), None]),
+        (MessageKind::FrameDone, [Some(4 * K), None, None]),
+        (MessageKind::PairKey, [None, None, Some(K)]),
+        (MessageKind::PairConfirm, [None, None, Some(K)]),
+        (MessageKind::PairName, [None, None, Some(K)]),
+    ] {
+        assert_eq!(limits(kind), expected, "{kind:?}");
+    }
+    let hello = MessageKind::Hello;
+    assert_eq!(
+        Header::parse(header(hello as u8, 4 * K + 1), Role::Host),
+        Err(ProtocolError::TooLong {
+            len: 4 * K + 1,
+            max: 4 * K
+        })
+    );
+    assert_eq!(
+        Header::parse(header(MessageKind::VideoFrame as u8, 10), Role::Host),
+        Err(ProtocolError::NotAllowed(MessageKind::VideoFrame))
+    );
+}
+
+#[test]
+fn el_saludo_mas_grande_cabe_en_el_limite_del_host() {
+    let hello = Message::Hello(Hello {
+        version: PROTOCOL_VERSION,
+        min_version: MIN_PROTOCOL_VERSION,
+        name: "n".repeat(256),
+        mode: MODE,
+        capabilities: vec!["c".repeat(MAX_CAPABILITY_LEN); MAX_CAPABILITIES],
+    });
+    let bytes = encoded(&hello);
+    assert!(Header::parse(*bytes.first_chunk().unwrap(), Role::Host).is_ok());
+}
+
+#[test]
+fn capacidades_desconocidas_se_ignoran() {
+    let theirs = ["holograma", "audio", "teletransporte"].map(String::from);
+    assert_eq!(
+        shared_capabilities(&["audio", "portapapeles"], &theirs),
+        ["audio"]
+    );
+    assert!(shared_capabilities(&[], &theirs).is_empty());
+
+    let many = |count, len| {
+        encode(
+            &Message::Welcome(Welcome {
+                version: PROTOCOL_VERSION,
+                min_version: MIN_PROTOCOL_VERSION,
+                codec: Codec::H264,
+                mode: MODE,
+                capabilities: vec!["c".repeat(len); count],
+            }),
+            &mut Vec::new(),
+        )
+    };
+    assert!(many(MAX_CAPABILITIES, MAX_CAPABILITY_LEN).is_ok());
+    for (count, len) in [
+        (MAX_CAPABILITIES + 1, 1),
+        (1, MAX_CAPABILITY_LEN + 1),
+        (1, 0),
+    ] {
         assert_eq!(
-            Header::parse(header(kind, max + 1)),
-            Err(ProtocolError::TooLong { len: max + 1, max })
+            many(count, len),
+            Err(ProtocolError::InvalidField("capacidades"))
         );
     }
+}
+
+/// Una versión posterior puede añadir campos al final del saludo.
+#[test]
+fn campos_nuevos_en_el_saludo_se_ignoran() {
+    for message in all_messages() {
+        let mut payload = encoded(&message)[HEADER_LEN..].to_vec();
+        payload.extend([1, 2, 3]);
+        let result = decode(message.kind(), &payload);
+        match message {
+            Message::Hello(_) | Message::Welcome(_) => assert_eq!(result, Ok(message)),
+            Message::VideoFrame(_) | Message::PairKey(_) => {}
+            _ => assert!(result.is_err(), "{message:?}"),
+        }
+    }
+}
+
+#[test]
+fn video_demasiado_grande() {
     let frame = Message::VideoFrame(VideoFrame {
         sequence: 0,
-        timestamp_us: 0,
-        sent_us: 0,
         keyframe: false,
         data: vec![0; MAX_VIDEO_LEN],
     });
@@ -169,9 +284,9 @@ fn longitud_excesiva() {
 
 #[test]
 fn tipo_desconocido() {
-    for kind in [0, 9, 255] {
+    for kind in [0, 13, 255] {
         assert_eq!(
-            Header::parse(header(kind, 0)),
+            Header::parse(header(kind, 0), Role::Host),
             Err(ProtocolError::UnknownKind(kind))
         );
     }
@@ -179,17 +294,31 @@ fn tipo_desconocido() {
 
 #[test]
 fn version_distinta_se_detecta_aunque_cambie_el_resto() {
-    assert_eq!(
-        decode(MessageKind::Hello, &[0, 3, 255, 255, 255]),
-        Err(ProtocolError::UnsupportedVersion(3))
-    );
+    // Una versión anterior, y una posterior que ya no admite la nuestra.
+    for (payload, version) in [([0, 2, 1, b'a', 5], 2), ([0, 9, 0, 9, 255], 9)] {
+        assert_eq!(
+            decode(MessageKind::Hello, &payload),
+            Err(ProtocolError::UnsupportedVersion(version))
+        );
+    }
+    // Una posterior que sí la admite.
+    let hello = &encoded(&all_messages()[0])[HEADER_LEN..];
+    let mut newer = hello.to_vec();
+    newer[1] = 9;
+    assert!(matches!(
+        decode(MessageKind::Hello, &newer),
+        Ok(Message::Hello(Hello { version: 9, .. }))
+    ));
 }
 
 #[test]
 fn codec_desconocido() {
     for codec in [0, 2, 255] {
         assert_eq!(
-            decode(MessageKind::Welcome, &[0, 2, codec, 1, 1, 0xe0, 0xd4, 0x03]),
+            decode(
+                MessageKind::Welcome,
+                &[0, 3, 0, 3, codec, 1, 1, 0xe0, 0xd4, 0x03, 0]
+            ),
             Err(ProtocolError::UnknownCodec(codec))
         );
     }
@@ -215,8 +344,10 @@ fn valores_fuera_de_rango() {
     for mode in bad_modes {
         let welcome = Message::Welcome(Welcome {
             version: PROTOCOL_VERSION,
+            min_version: MIN_PROTOCOL_VERSION,
             codec: Codec::H264,
             mode,
+            capabilities: Vec::new(),
         });
         assert!(matches!(
             encode(&welcome, &mut Vec::new()),
@@ -226,7 +357,10 @@ fn valores_fuera_de_rango() {
 
     // Al recibir: ancho 0, motivo de 257 bytes, bytes sobrantes e indicador desconocido.
     assert_eq!(
-        decode(MessageKind::Welcome, &[0, 2, 1, 0, 1, 0xe0, 0xd4, 0x03]),
+        decode(
+            MessageKind::Welcome,
+            &[0, 3, 0, 3, 1, 0, 1, 0xe0, 0xd4, 0x03, 0]
+        ),
         Err(ProtocolError::InvalidField("resolución"))
     );
     let mut long_reason = vec![0x81, 0x02];
@@ -243,8 +377,8 @@ fn valores_fuera_de_rango() {
         decode(MessageKind::RequestKeyframe, &[0]),
         Err(ProtocolError::TrailingBytes(1))
     );
-    let mut frame = [0; 25];
-    frame[24] = 2;
+    let mut frame = [0; 9];
+    frame[8] = 2;
     assert!(matches!(
         decode(MessageKind::VideoFrame, &frame),
         Err(ProtocolError::InvalidField(_))
@@ -257,14 +391,17 @@ proptest! {
     #[test]
     fn bytes_aleatorios_sin_panic(
         header in any::<[u8; HEADER_LEN]>(),
-        kind in 1u8..=8,
+        kind in 1u8..=12,
         with_version in any::<bool>(),
         mut payload in proptest::collection::vec(any::<u8>(), 0..512),
     ) {
-        let _ = Header::parse(header);
+        for role in [Role::Host, Role::Receiver, Role::Pairing] {
+            let _ = Header::parse(header, role);
+        }
         // Con la versión correcta se llega también al resto de Hello y Welcome.
-        if with_version && payload.len() >= 2 {
+        if with_version && payload.len() >= 4 {
             payload[..2].copy_from_slice(&PROTOCOL_VERSION.to_be_bytes());
+            payload[2..4].copy_from_slice(&MIN_PROTOCOL_VERSION.to_be_bytes());
         }
         let kind = MessageKind::try_from(kind).unwrap();
         if let Ok(message) = decode(kind, &payload) {

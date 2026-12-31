@@ -1,31 +1,34 @@
 //! Lógica del equipo principal: atiende a un receptor y le envía cuadros.
 
+mod accept;
+mod desk;
+mod network;
 mod pacer;
+mod pairing;
 mod pattern;
 mod platform;
 mod stages;
 mod stream;
 
 use std::{
-    io,
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::TcpListener,
     time::{Duration, Instant},
 };
 
 use sharedesktop_protocol::{DisplayMode, Message};
-use sharedesktop_transport::{Connection, Notice, TcpTransport, TransportError, server_handshake};
+use sharedesktop_security::Store;
+use sharedesktop_transport::{Connection, Notice, TransportError, send_welcome};
 use sharedesktop_video::{Captured, Content, FrameSource, SourceError};
 
+use desk::{Desk, Visitor};
 use pacer::Pacer;
 use stages::Stages;
 use stream::{End, Prepared, Stream};
 
+pub use network::{Listen, Reach, choose_address};
+pub use pairing::pair;
 pub use pattern::Pattern;
-pub use platform::screen_capture;
-
-/// Solo el propio equipo, hasta tener TLS y emparejamiento.
-pub const LISTEN_ADDR: SocketAddr =
-    SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 7420);
+pub use platform::{local_network, screen_capture};
 
 const MAX_REFRESH_MHZ: u32 = 60_000;
 /// Letras de un motivo de cierre. El protocolo admite 256 bytes.
@@ -54,31 +57,16 @@ pub struct Summary {
     pub source_ended: bool,
 }
 
-/// Atiende receptores de uno en uno, hasta que falle el puerto o termine la fuente.
+/// Atiende a los equipos emparejados, de uno en uno, hasta que termine la fuente.
 pub fn serve(
     listener: &TcpListener,
+    store: &Store,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<(), TransportError> {
-    check_loopback(listener)?;
+    let desk = Desk::open(listener, store)?;
     loop {
-        let (stream, peer) = match listener.accept() {
-            Ok(accepted) => accepted,
-            // El receptor se fue antes de ser atendido.
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::ConnectionAborted
-                        | io::ErrorKind::ConnectionReset
-                        | io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue;
-            }
-            Err(error) => return Err(error.into()),
-        };
-        println!("Conexión desde {peer}");
-        match serve_stream(stream, source, options) {
+        match serve_next(&desk, source, options) {
             Ok(summary) => {
                 println!(
                     "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos {} | sin codificar {}\n{}",
@@ -101,71 +89,73 @@ pub fn serve(
 /// Atiende a un solo receptor.
 pub fn serve_one(
     listener: &TcpListener,
+    store: &Store,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
-    check_loopback(listener)?;
-    let (stream, _) = listener.accept()?;
-    serve_stream(stream, source, options)
+    serve_next(&Desk::open(listener, store)?, source, options)
 }
 
-fn check_loopback(listener: &TcpListener) -> Result<(), TransportError> {
-    if listener.local_addr()?.ip().is_loopback() {
-        return Ok(());
-    }
-    Err(TransportError::Io(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "el host solo puede escuchar en el propio equipo",
-    )))
-}
-
-fn serve_stream(
-    stream: TcpStream,
+fn serve_next(
+    desk: &Desk,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
-    let result = serve_session(stream, source, options);
+    let visitor = desk.next();
+    let id = visitor.id;
+    let result = serve_session(visitor, source, options);
     // Sin receptor no se conserva ninguna imagen de la pantalla.
     source.discard();
+    desk.finish(id);
     result
 }
 
 fn serve_session(
-    stream: TcpStream,
+    visitor: Visitor,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
-    let mut transport = TcpTransport::new(stream)?;
+    let mut transport = visitor.transport;
     let mut prepared = Prepared {
         image: None,
         unavailable: false,
     };
     // El host decide la resolución y respeta la frecuencia del receptor.
-    let (hello, mode) = server_handshake(&mut transport, |hello| {
-        prepared = prepare(source).map_err(|error| short(&error))?;
-        let (width, height) = source.size();
-        let side = |side| u16::try_from(side).map_err(|_| "pantalla demasiado grande".to_string());
-        Ok(DisplayMode {
-            width: side(width)?,
-            height: side(height)?,
-            refresh_mhz: hello.mode.refresh_mhz.min(MAX_REFRESH_MHZ),
-        })
-    })?;
+    let mode = match prepare(source)
+        .map_err(|error| short(&error))
+        .and_then(|ready| {
+            prepared = ready;
+            choose_mode(source.size(), visitor.hello.mode.refresh_mhz)
+        }) {
+        Ok(mode) => mode,
+        Err(reason) => {
+            transport.reject(&reason);
+            return Err(TransportError::Internal(reason));
+        }
+    };
+    send_welcome(&mut transport, mode)?;
     println!(
-        "Receptor {:?}: {}x{} a {} mHz",
-        hello.name, mode.width, mode.height, mode.refresh_mhz
+        "Compartiendo con {:?}: {}x{} a {} mHz",
+        visitor.name, mode.width, mode.height, mode.refresh_mhz
     );
     let mut stream = Stream::new(source, &prepared, mode, options.content)
         .map_err(|error| TransportError::Internal(error.to_string()))?;
     let mut connection = Connection::start(Box::new(transport), |message| match message {
         Message::RequestKeyframe => Ok(Some(Notice::Keyframe)),
+        Message::FrameDone(done) => Ok(Some(Notice::FrameDone(done, Instant::now()))),
         other => Err(TransportError::Unexpected(other.kind())),
     })?;
 
     let mut pacer = Pacer::new(Instant::now(), mode.refresh_mhz);
     let mut source_ended = false;
-    let reason = match stream.run(&mut connection, &mut pacer, options.max_frames) {
+    let reason = match stream.run(
+        &mut connection,
+        &mut pacer,
+        options.max_frames,
+        &visitor.replaced,
+    ) {
         Ok(End::Peer(reason)) => reason,
+        Ok(End::Replaced) => "el mismo equipo abrió otra conexión".into(),
         Ok(End::Limit) => {
             connection.finish("fin de la transmisión")?;
             "límite de cuadros".into()
@@ -192,6 +182,15 @@ fn serve_session(
         stages: stream.stages,
         reason,
         source_ended,
+    })
+}
+
+fn choose_mode(size: (usize, usize), refresh_mhz: u32) -> Result<DisplayMode, String> {
+    let side = |side| u16::try_from(side).map_err(|_| "pantalla demasiado grande".to_string());
+    Ok(DisplayMode {
+        width: side(size.0)?,
+        height: side(size.1)?,
+        refresh_mhz: refresh_mhz.min(MAX_REFRESH_MHZ),
     })
 }
 

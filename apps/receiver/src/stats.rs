@@ -11,21 +11,20 @@ use crate::sequence::Step;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
-    Transport,
     Decode,
     Convert,
     Draw,
-    /// Desde que se empieza a generar hasta que la imagen se entrega a la
-    /// ventana o, sin ventana, hasta que se decodifica.
-    Total,
+    /// Desde que el cuadro llega completo hasta que se entrega a la ventana o, sin
+    /// ventana, hasta que se decodifica. El retraso total lo mide el host, porque
+    /// los relojes de dos equipos no coinciden.
+    Receiver,
 }
 
-const STAGES: [(Stage, &str); 5] = [
-    (Stage::Transport, "transportar"),
+const STAGES: [(Stage, &str); 4] = [
     (Stage::Decode, "decodificar"),
     (Stage::Convert, "convertir"),
     (Stage::Draw, "dibujar"),
-    (Stage::Total, "total"),
+    (Stage::Receiver, "en receptor"),
 ];
 
 /// Segundos que se comparan al principio y al final para ver si hay retraso.
@@ -74,14 +73,14 @@ impl Window {
     }
 
     pub fn report(&mut self, elapsed: Duration) -> String {
-        let total = &mut self.times[Stage::Total as usize];
+        let total = &mut self.times[Stage::Receiver as usize];
         total.sort_unstable();
         let percentile = |percent: usize| {
             let rank = (total.len() * percent).div_ceil(100);
             total.get(rank.saturating_sub(1)).copied()
         };
         format!(
-            "cuadros {} | saltos {} | errores {} | {:.1} Mbps | total p50 {} | p99 {}",
+            "cuadros {} | saltos {} | errores {} | {:.1} Mbps | en receptor p50 {} | p99 {}",
             self.counters.frames,
             self.counters.gaps,
             self.counters.decode_errors,
@@ -92,7 +91,7 @@ impl Window {
     }
 
     fn total_median(&self) -> Option<u64> {
-        let mut total = self.times[Stage::Total as usize].clone();
+        let mut total = self.times[Stage::Receiver as usize].clone();
         total.sort_unstable();
         total.get(total.len() / 2).copied()
     }
@@ -232,7 +231,7 @@ impl fmt::Display for Summary {
         }
         write!(
             f,
-            "total al principio {} | al final {} | {}",
+            "en receptor al principio {} | al final {} | {}",
             Millis(self.first_total_us),
             Millis(self.last_total_us),
             if self.is_falling_behind() {
@@ -285,7 +284,7 @@ mod tests {
         let mut window = Window::default();
         for us in totals {
             window.record_frame(1_250, &GOOD);
-            window.record(Stage::Total, us);
+            window.record(Stage::Receiver, us);
         }
         window
     }
@@ -298,7 +297,7 @@ mod tests {
         let summary = total.summary(SECOND, "fin".into());
         assert_eq!(summary.counters.frames, 100);
         assert_eq!(
-            summary.stage(Stage::Total),
+            summary.stage(Stage::Receiver),
             Some(StageTimes {
                 p50_us: 50,
                 p99_us: 99,
@@ -309,7 +308,7 @@ mod tests {
         assert!((summary.mbps - 1.0).abs() < 1e-9);
         assert_eq!(
             window((1..=100).rev()).report(SECOND),
-            "cuadros 100 | saltos 0 | errores 0 | 1.0 Mbps | total p50 0.050 ms | p99 0.099 ms"
+            "cuadros 100 | saltos 0 | errores 0 | 1.0 Mbps | en receptor p50 0.050 ms | p99 0.099 ms"
         );
     }
 
@@ -321,7 +320,7 @@ mod tests {
                 .contains("sin datos")
         );
         let summary = Total::default().summary(Duration::ZERO, String::new());
-        assert_eq!(summary.stage(Stage::Total), None);
+        assert_eq!(summary.stage(Stage::Receiver), None);
         assert!(!summary.is_falling_behind());
     }
 
