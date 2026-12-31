@@ -80,6 +80,14 @@ impl I420Frame {
         PlanesMut { y, u, v }
     }
 
+    /// Deja la imagen en negro.
+    pub fn clear(&mut self) {
+        let planes = self.planes_mut();
+        planes.y.fill(16);
+        planes.u.fill(128);
+        planes.v.fill(128);
+    }
+
     /// Copia otra imagen sin reservar memoria si ya cabe.
     pub fn copy_from(&mut self, other: &Self) {
         self.width = other.width;

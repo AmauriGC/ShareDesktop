@@ -5,7 +5,11 @@ use sharedesktop_transport::Histogram;
 /// Tiempos del host en cada etapa.
 #[derive(Debug, Default)]
 pub struct Stages {
-    pub generate: Histogram,
+    /// Desde que la pantalla cambia hasta que Windows avisa. No es parte del total.
+    pub waited: Histogram,
+    /// Traer la imagen a la memoria o, con el patrón, dibujarla.
+    pub capture: Histogram,
+    pub convert: Histogram,
     pub encode: Histogram,
     pub send: Histogram,
 }
@@ -13,7 +17,9 @@ pub struct Stages {
 impl fmt::Display for Stages {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (name, times) in [
-            ("generar", &self.generate),
+            ("(previo)", &self.waited),
+            ("capturar", &self.capture),
+            ("convertir", &self.convert),
             ("codificar", &self.encode),
             ("enviar", &self.send),
         ] {

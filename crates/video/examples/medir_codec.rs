@@ -4,13 +4,13 @@
 
 use std::{error::Error, time::Instant};
 
-use sharedesktop_video::{Decoder, Encoder, I420Frame, OpenH264Decoder, OpenH264Encoder};
+use sharedesktop_video::{Content, Decoder, Encoder, I420Frame, OpenH264Decoder, OpenH264Encoder};
 
 const FRAMES: usize = 240;
 
 fn main() -> Result<(), Box<dyn Error>> {
     for (width, height) in [(1280, 720), (1920, 1080)] {
-        let mut encoder = OpenH264Encoder::new(width, height, 60.0)?;
+        let mut encoder = OpenH264Encoder::new(width, height, 60.0, Content::Camera)?;
         let mut decoder = OpenH264Decoder::new(width, height)?;
         let mut frame = I420Frame::new(width, height)?;
         let mut decoded = I420Frame::default();

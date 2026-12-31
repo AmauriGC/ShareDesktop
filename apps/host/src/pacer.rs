@@ -41,6 +41,12 @@ impl Pacer {
         tick
     }
 
+    /// Se llama después de esperar una imagen. Si no hubo ninguna durante el turno
+    /// siguiente, ese tiempo no cuenta como omitido.
+    pub fn resume(&mut self, now: Instant) {
+        self.start += now.saturating_duration_since(self.due(self.tick));
+    }
+
     fn due(&self, tick: u64) -> Instant {
         let nanos = (u128::from(tick) * 1_000_000_000_000).div_ceil(u128::from(self.refresh_mhz));
         self.start + Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
@@ -61,6 +67,27 @@ mod tests {
         }
         assert_eq!(pacer.omitted(), 0);
         assert_eq!(pacer.until_due(start), Duration::from_secs(1000));
+    }
+
+    #[test]
+    fn una_pausa_no_cuenta_como_omision() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut pacer = Pacer::new(start, 10_000);
+        pacer.advance(start);
+        // La imagen llega 30 ms tarde: el ritmo de 100 ms no se mueve.
+        pacer.resume(at(30));
+        assert_eq!(pacer.until_due(at(30)), Duration::from_millis(70));
+        // Pantalla quieta durante 5 s: se envía ya y se sigue a 100 ms.
+        pacer.advance(at(100));
+        pacer.resume(at(5_100));
+        assert_eq!(pacer.until_due(at(5_100)), Duration::ZERO);
+        pacer.advance(at(5_100));
+        assert_eq!(pacer.until_due(at(5_100)), Duration::from_millis(100));
+        assert_eq!(pacer.omitted(), 0);
+        // Un retraso propio sí cuenta.
+        pacer.advance(at(5_450));
+        assert_eq!(pacer.omitted(), 2);
     }
 
     #[test]

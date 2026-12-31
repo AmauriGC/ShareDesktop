@@ -30,10 +30,11 @@ pub fn client_handshake(
     Ok(welcome.mode)
 }
 
-/// Saludo del host. `choose` decide el modo a partir de lo que pide el receptor.
+/// Saludo del host. `choose` decide el modo a partir de lo que pide el receptor, o
+/// da el motivo para rechazarlo.
 pub fn server_handshake(
     transport: &mut dyn Transport,
-    choose: impl FnOnce(&Hello) -> DisplayMode,
+    choose: impl FnOnce(&Hello) -> Result<DisplayMode, String>,
 ) -> Result<(Hello, DisplayMode), TransportError> {
     transport.set_deadline(Some(Instant::now() + HANDSHAKE_TIMEOUT));
     let hello = match transport.recv() {
@@ -47,7 +48,15 @@ pub fn server_handshake(
         }
         Err(error) => return Err(error),
     };
-    let mode = choose(&hello);
+    let mode = match choose(&hello) {
+        Ok(mode) => mode,
+        Err(reason) => {
+            transport.send(&Message::Reject {
+                reason: reason.clone(),
+            })?;
+            return Err(TransportError::Internal(reason));
+        }
+    };
     transport.send(&Message::Welcome(Welcome {
         version: PROTOCOL_VERSION,
         codec: Codec::H264,

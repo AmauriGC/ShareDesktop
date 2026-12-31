@@ -9,13 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sharedesktop_host::{Options as HostOptions, serve_one};
+use sharedesktop_host::{Options as HostOptions, Pattern, serve_one};
 use sharedesktop_protocol::{DisplayMode, Message, VideoFrame};
 use sharedesktop_receiver::{Options as ReceiverOptions, Stage, run};
 use sharedesktop_transport::{
     TcpTransport, Transport, TransportError, client_handshake, now_us, server_handshake,
 };
-use sharedesktop_video::{Encoded, Encoder, I420Frame, OpenH264Encoder};
+use sharedesktop_video::{Content, Encoded, Encoder, I420Frame, OpenH264Encoder};
 
 const MODE: DisplayMode = DisplayMode {
     width: 320,
@@ -23,12 +23,8 @@ const MODE: DisplayMode = DisplayMode {
     refresh_mhz: 60_000,
 };
 
-fn small() -> HostOptions {
-    HostOptions {
-        width: MODE.width,
-        height: MODE.height,
-        max_frames: None,
-    }
+fn pattern() -> Pattern {
+    Pattern::new(MODE.width.into(), MODE.height.into()).unwrap()
 }
 
 fn listen() -> (TcpListener, SocketAddr) {
@@ -48,7 +44,7 @@ impl Video {
     fn new() -> Self {
         let (width, height) = (MODE.width.into(), MODE.height.into());
         Self {
-            encoder: OpenH264Encoder::new(width, height, 60.0).unwrap(),
+            encoder: OpenH264Encoder::new(width, height, 60.0, Content::Camera).unwrap(),
             image: I420Frame::new(width, height).unwrap(),
             sequence: 0,
         }
@@ -77,7 +73,7 @@ impl Video {
 
 fn accept(listener: &TcpListener) -> TcpTransport {
     let mut server = TcpTransport::new(listener.accept().unwrap().0).unwrap();
-    server_handshake(&mut server, |_| MODE).unwrap();
+    server_handshake(&mut server, |_| Ok(MODE)).unwrap();
     server
 }
 
@@ -96,9 +92,9 @@ fn saludo_120_cuadros_y_cierre_limpio() {
     let (listener, addr) = listen();
     let options = HostOptions {
         max_frames: Some(120),
-        ..small()
+        ..HostOptions::default()
     };
-    let host = thread::spawn(move || serve_one(&listener, &options));
+    let host = thread::spawn(move || serve_one(&listener, &mut pattern(), &options));
     let received = run(addr, &ReceiverOptions::default()).unwrap();
     let sent = host.join().unwrap().unwrap();
 
@@ -116,7 +112,7 @@ fn saludo_120_cuadros_y_cierre_limpio() {
 #[test]
 fn el_receptor_se_despide_mientras_llegan_cuadros() {
     let (listener, addr) = listen();
-    let host = thread::spawn(move || serve_one(&listener, &small()));
+    let host = thread::spawn(move || serve_one(&listener, &mut pattern(), &HostOptions::default()));
     let options = ReceiverOptions {
         duration: Some(Duration::from_millis(500)),
     };
@@ -131,7 +127,7 @@ fn el_receptor_se_despide_mientras_llegan_cuadros() {
 #[test]
 fn el_receptor_se_cierra_de_golpe() {
     let (listener, addr) = listen();
-    let host = thread::spawn(move || serve_one(&listener, &small()));
+    let host = thread::spawn(move || serve_one(&listener, &mut pattern(), &HostOptions::default()));
     let mut client = TcpTransport::connect(addr, Duration::from_secs(5)).unwrap();
     client_handshake(&mut client, "prueba".into(), MODE).unwrap();
     client.recv().unwrap();

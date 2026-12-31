@@ -1,4 +1,8 @@
-use sharedesktop_video::{I420Frame, VideoError, color::rgb_to_yuv};
+use std::time::{Duration, Instant};
+
+use sharedesktop_video::{
+    Captured, FrameSource, I420Frame, SourceError, Timing, VideoError, color::rgb_to_yuv,
+};
 
 const BARS: [[u8; 3]; 8] = [
     [255, 255, 255],
@@ -36,6 +40,8 @@ pub struct Pattern {
     /// Parte fija, que se dibuja una sola vez.
     background: I420Frame,
     frame: I420Frame,
+    /// Imágenes dibujadas en esta sesión.
+    drawn: u64,
 }
 
 impl Pattern {
@@ -59,6 +65,7 @@ impl Pattern {
         Ok(Self {
             frame: background.clone(),
             background,
+            drawn: 0,
         })
     }
 
@@ -108,6 +115,32 @@ impl Pattern {
                 }
             }
         }
+    }
+}
+
+impl FrameSource for Pattern {
+    fn size(&self) -> (usize, usize) {
+        (self.frame.width(), self.frame.height())
+    }
+
+    fn next(&mut self, tick: u64, _timeout: Duration) -> Result<Captured, SourceError> {
+        let captured = Instant::now();
+        self.draw(tick, self.drawn);
+        self.drawn += 1;
+        Ok(Captured::New(Timing {
+            captured,
+            capture: captured.elapsed(),
+            convert: Duration::ZERO,
+            waited: None,
+        }))
+    }
+
+    fn image(&self) -> Option<&I420Frame> {
+        (self.drawn > 0).then_some(&self.frame)
+    }
+
+    fn discard(&mut self) {
+        self.drawn = 0;
     }
 }
 

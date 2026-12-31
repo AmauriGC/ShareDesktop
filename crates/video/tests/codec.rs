@@ -2,14 +2,17 @@
 #![allow(clippy::unwrap_used)]
 
 use sharedesktop_video::{
-    Decoder, Encoded, Encoder, I420Frame, OpenH264Decoder, OpenH264Encoder, VideoError,
+    Content, Decoder, Encoded, Encoder, I420Frame, OpenH264Decoder, OpenH264Encoder, VideoError,
 };
 
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
+const CONTENTS: [Content; 2] = [Content::Camera, Content::Screen];
 
-fn encoder() -> OpenH264Encoder {
-    OpenH264Encoder::new(WIDTH, HEIGHT, 60.0).unwrap()
+/// Con 4 hilos aunque el equipo tenga menos núcleos: así cada cuadro lleva varias
+/// porciones en todas las pruebas.
+fn encoder(content: Content) -> OpenH264Encoder {
+    OpenH264Encoder::with_threads(WIDTH, HEIGHT, 60.0, content, 4).unwrap()
 }
 
 fn decoder() -> OpenH264Decoder {
@@ -56,99 +59,159 @@ fn psnr(a: &I420Frame, b: &I420Frame) -> f64 {
 /// Cada llamada debe devolver la imagen que se acaba de codificar, no otra.
 #[test]
 fn cada_cuadro_sale_en_su_misma_llamada_y_se_parece() {
-    let (mut encoder, mut decoder) = (encoder(), decoder());
-    let mut decoded = I420Frame::default();
-    for index in 0..130 {
-        let (data, keyframe) = encode(&mut encoder, index);
-        assert_eq!(keyframe, index % 60 == 0, "cuadro {index}");
-        assert_eq!(decoder.decode(&data, &mut decoded), Ok(true));
-        assert_eq!((decoded.width(), decoded.height()), (WIDTH, HEIGHT));
+    for content in CONTENTS {
+        let (mut encoder, mut decoder) = (encoder(content), decoder());
+        let mut decoded = I420Frame::default();
+        for index in 0..130 {
+            let (data, keyframe) = encode(&mut encoder, index);
+            assert_eq!(keyframe, index % 60 == 0, "cuadro {index}");
+            assert_eq!(decoder.decode(&data, &mut decoded), Ok(true));
+            assert_eq!((decoded.width(), decoded.height()), (WIDTH, HEIGHT));
 
-        let same = psnr(&image(index), &decoded);
-        assert!(same > 30.0, "cuadro {index}: {same:.1} dB");
-        for other in [index.wrapping_sub(1), index + 1] {
-            let other = psnr(&image(other % 1000), &decoded);
-            assert!(same > other + 5.0, "cuadro {index}: {same:.1} y {other:.1}");
+            let same = psnr(&image(index), &decoded);
+            assert!(same > 30.0, "cuadro {index}: {same:.1} dB");
+            for other in [index.wrapping_sub(1), index + 1] {
+                let other = psnr(&image(other % 1000), &decoded);
+                assert!(same > other + 5.0, "cuadro {index}: {same:.1} y {other:.1}");
+            }
+        }
+    }
+}
+
+/// Porciones de imagen que lleva un cuadro (unidades NAL de tipo 1 o 5).
+fn slices(data: &[u8]) -> usize {
+    data.windows(4)
+        .filter(|bytes| bytes[..3] == [0, 0, 1] && matches!(bytes[3] & 0x1F, 1 | 5))
+        .count()
+}
+
+#[test]
+fn varios_hilos_parten_la_imagen() {
+    for content in CONTENTS {
+        let mut encoder = encoder(content);
+        for index in 0..3 {
+            assert!(
+                slices(&encode(&mut encoder, index).0) >= 4,
+                "cuadro {index}"
+            );
+        }
+        let mut single = OpenH264Encoder::with_threads(WIDTH, HEIGHT, 60.0, content, 1);
+        assert_eq!(slices(&encode(single.as_mut().unwrap(), 0).0), 1);
+    }
+}
+
+/// El ruido es lo que más ocupa. Ni así debe fallar por el número de porciones.
+#[test]
+fn ruido_a_los_tamanos_limite() {
+    for content in CONTENTS {
+        for (width, height) in [(64, 64), (64, 2160), (3840, 64), (1920, 1200), (3840, 2160)] {
+            let mut encoder =
+                OpenH264Encoder::with_threads(width, height, 60.0, content, 4).unwrap();
+            let mut decoder = OpenH264Decoder::new(width, height).unwrap();
+            let (mut data, mut decoded) = (Vec::new(), I420Frame::default());
+            let mut frame = I420Frame::new(width, height).unwrap();
+            let mut state = 1_u32;
+            for index in 0..4 {
+                let planes = frame.planes_mut();
+                for value in planes.y.iter_mut().chain(planes.u).chain(planes.v) {
+                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    *value = (state >> 24) as u8;
+                }
+                let encoded = encoder.encode(&frame, &mut data).unwrap();
+                assert!(matches!(encoded, Encoded::Frame { .. }), "{width}x{height}");
+                assert!(data.len() < 8 * 1024 * 1024, "{} bytes", data.len());
+                assert_eq!(
+                    decoder.decode(&data, &mut decoded),
+                    Ok(true),
+                    "{width}x{height}, cuadro {index}"
+                );
+            }
         }
     }
 }
 
 #[test]
 fn cuadro_clave_a_peticion() {
-    let mut encoder = encoder();
-    encoder.request_keyframe();
-    assert!(encode(&mut encoder, 0).1);
-    assert!(!encode(&mut encoder, 1).1);
-    encoder.request_keyframe();
-    assert!(encode(&mut encoder, 2).1);
-    assert!(!encode(&mut encoder, 3).1);
+    for content in CONTENTS {
+        let mut encoder = encoder(content);
+        encoder.request_keyframe();
+        assert!(encode(&mut encoder, 0).1);
+        assert!(!encode(&mut encoder, 1).1);
+        encoder.request_keyframe();
+        assert!(encode(&mut encoder, 2).1);
+        assert!(!encode(&mut encoder, 3).1);
+    }
 }
 
 #[test]
 fn se_recupera_con_el_cuadro_clave_tras_una_perdida() {
-    let (mut encoder, mut decoder) = (encoder(), decoder());
-    let mut decoded = I420Frame::default();
-    for index in 0..5 {
-        let (data, _) = encode(&mut encoder, index);
-        decoder.decode(&data, &mut decoded).unwrap();
-    }
-    // Se pierde el 5. El 6 depende de él: puede fallar o salir mal.
-    encode(&mut encoder, 5);
-    let (data, _) = encode(&mut encoder, 6);
-    let _ = decoder.decode(&data, &mut decoded);
+    for content in CONTENTS {
+        let (mut encoder, mut decoder) = (encoder(content), decoder());
+        let mut decoded = I420Frame::default();
+        for index in 0..5 {
+            let (data, _) = encode(&mut encoder, index);
+            decoder.decode(&data, &mut decoded).unwrap();
+        }
+        // Se pierde el 5. El 6 depende de él: puede fallar o salir mal.
+        encode(&mut encoder, 5);
+        let (data, _) = encode(&mut encoder, 6);
+        let _ = decoder.decode(&data, &mut decoded);
 
-    encoder.request_keyframe();
-    for index in 7..12 {
-        let (data, keyframe) = encode(&mut encoder, index);
-        assert_eq!(keyframe, index == 7);
-        assert_eq!(decoder.decode(&data, &mut decoded), Ok(true));
-        assert!(psnr(&image(index), &decoded) > 30.0, "cuadro {index}");
+        encoder.request_keyframe();
+        for index in 7..12 {
+            let (data, keyframe) = encode(&mut encoder, index);
+            assert_eq!(keyframe, index == 7);
+            assert_eq!(decoder.decode(&data, &mut decoded), Ok(true));
+            assert!(psnr(&image(index), &decoded) > 30.0, "cuadro {index}");
+        }
     }
 }
 
 #[test]
 fn datos_danados_sin_panic_y_con_recuperacion() {
-    let mut encoder = encoder();
-    let (keyframe, _) = encode(&mut encoder, 0);
-    let (delta, _) = encode(&mut encoder, 1);
-    let mut decoded = I420Frame::default();
-    // Generador fijo, para que un fallo se pueda repetir.
-    let mut state = 0x2545_F491_4F6C_DD1D_u64;
-    let mut random = move || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        state
-    };
+    for content in CONTENTS {
+        let mut encoder = encoder(content);
+        let (keyframe, _) = encode(&mut encoder, 0);
+        let (delta, _) = encode(&mut encoder, 1);
+        let mut decoded = I420Frame::default();
+        // Generador fijo, para que un fallo se pueda repetir.
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut random = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
 
-    for round in 0..300 {
-        let mut data = if round % 2 == 0 { &keyframe } else { &delta }.clone();
-        match round % 3 {
-            0 => data.truncate(random() as usize % data.len()),
-            1 => {
-                for _ in 0..8 {
-                    let position = random() as usize % data.len();
-                    data[position] = random() as u8;
+        for round in 0..300 {
+            let mut data = if round % 2 == 0 { &keyframe } else { &delta }.clone();
+            match round % 3 {
+                0 => data.truncate(random() as usize % data.len()),
+                1 => {
+                    for _ in 0..8 {
+                        let position = random() as usize % data.len();
+                        data[position] = random() as u8;
+                    }
                 }
+                _ => data.iter_mut().for_each(|byte| *byte = random() as u8),
             }
-            _ => data.iter_mut().for_each(|byte| *byte = random() as u8),
-        }
-        let mut decoder = decoder();
-        decoder.decode(&keyframe, &mut decoded).unwrap();
-        let _ = decoder.decode(&data, &mut decoded);
+            let mut decoder = decoder();
+            decoder.decode(&keyframe, &mut decoded).unwrap();
+            let _ = decoder.decode(&data, &mut decoded);
 
-        // Igual que el receptor: decodificador nuevo y cuadro clave.
-        if round % 30 == 0 {
-            let mut decoder = self::decoder();
-            assert_eq!(decoder.decode(&keyframe, &mut decoded), Ok(true));
-            assert!(psnr(&image(0), &decoded) > 30.0);
+            // Igual que el receptor: decodificador nuevo y cuadro clave.
+            if round % 30 == 0 {
+                let mut decoder = self::decoder();
+                assert_eq!(decoder.decode(&keyframe, &mut decoded), Ok(true));
+                assert!(psnr(&image(0), &decoded) > 30.0);
+            }
         }
     }
 }
 
 #[test]
 fn tamanos_que_no_coinciden() {
-    let mut encoder = encoder();
+    let mut encoder = encoder(Content::Screen);
     let other = I420Frame::new(640, 360).unwrap();
     assert!(matches!(
         encoder.encode(&other, &mut Vec::new()),
@@ -160,6 +223,6 @@ fn tamanos_que_no_coinciden() {
         decoder.decode(&data, &mut I420Frame::default()),
         Err(VideoError::WrongSize { .. })
     ));
-    assert!(OpenH264Encoder::new(321, 180, 60.0).is_err());
+    assert!(OpenH264Encoder::new(321, 180, 60.0, Content::Camera).is_err());
     assert!(OpenH264Decoder::new(8000, 4000).is_err());
 }
