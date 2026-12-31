@@ -28,6 +28,25 @@ impl DisplayMode {
     }
 }
 
+/// Formato del video que envía el host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Codec {
+    /// H.264 en formato Annex B.
+    H264 = 1,
+}
+
+impl TryFrom<u8> for Codec {
+    type Error = ProtocolError;
+
+    fn try_from(value: u8) -> Result<Self, ProtocolError> {
+        match value {
+            1 => Ok(Self::H264),
+            other => Err(ProtocolError::UnknownCodec(other)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hello {
     pub version: u16,
@@ -38,14 +57,18 @@ pub struct Hello {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Welcome {
     pub version: u16,
+    pub codec: Codec,
     pub mode: DisplayMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoFrame {
     pub sequence: u64,
-    /// Reloj del sistema del host, en microsegundos desde 1970.
+    /// Cuándo empezó a generarse la imagen, según el reloj del sistema del host,
+    /// en microsegundos desde 1970.
     pub timestamp_us: u64,
+    /// Cuándo se empezó a enviar, ya codificada, con el mismo reloj.
+    pub sent_us: u64,
     pub keyframe: bool,
     pub data: Vec<u8>,
 }

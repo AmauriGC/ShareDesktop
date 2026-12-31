@@ -17,6 +17,11 @@ pub struct Step {
 }
 
 impl SequenceTracker {
+    /// La imagen no se pudo decodificar: hace falta otro cuadro clave.
+    pub fn lose_sync(&mut self) {
+        self.synced = false;
+    }
+
     pub fn on_frame(&mut self, sequence: u64, keyframe: bool) -> Step {
         let first = self.next.is_none();
         let expected = self.next.unwrap_or(sequence);
@@ -81,6 +86,15 @@ mod tests {
         let mut tracker = SequenceTracker::default();
         tracker.on_frame(0, true);
         assert_eq!(tracker.on_frame(9, true), step(8, true, false));
+    }
+
+    #[test]
+    fn un_error_ignora_hasta_el_cuadro_clave() {
+        let mut tracker = SequenceTracker::default();
+        tracker.on_frame(0, true);
+        tracker.lose_sync();
+        assert_eq!(tracker.on_frame(1, false), step(0, false, false));
+        assert_eq!(tracker.on_frame(2, true), step(0, true, false));
     }
 
     #[test]

@@ -3,8 +3,8 @@
 
 use proptest::prelude::*;
 use sharedesktop_protocol::{
-    DisplayMode, HEADER_LEN, Header, Hello, MAX_CONTROL_LEN, MAX_VIDEO_LEN, Message, MessageKind,
-    PROTOCOL_VERSION, ProtocolError, VideoFrame, Welcome, decode, encode,
+    Codec, DisplayMode, HEADER_LEN, Header, Hello, MAX_CONTROL_LEN, MAX_VIDEO_LEN, Message,
+    MessageKind, PROTOCOL_VERSION, ProtocolError, VideoFrame, Welcome, decode, encode,
 };
 
 const MODE: DisplayMode = DisplayMode {
@@ -22,6 +22,7 @@ fn all_messages() -> Vec<Message> {
         }),
         Message::Welcome(Welcome {
             version: PROTOCOL_VERSION,
+            codec: Codec::H264,
             mode: MODE,
         }),
         Message::Reject {
@@ -30,6 +31,7 @@ fn all_messages() -> Vec<Message> {
         Message::VideoFrame(VideoFrame {
             sequence: u64::MAX,
             timestamp_us: 1_234_567,
+            sent_us: 1_234_999,
             keyframe: true,
             data: vec![7; 1000],
         }),
@@ -75,9 +77,9 @@ fn ida_y_vuelta_de_todos_los_mensajes() {
 }
 
 #[test]
-fn bytes_exactos_de_hello_y_reject() {
+fn bytes_exactos_del_saludo() {
     let hello = Message::Hello(Hello {
-        version: 1,
+        version: 2,
         name: "PC".into(),
         mode: DisplayMode {
             width: 1920,
@@ -89,11 +91,26 @@ fn bytes_exactos_de_hello_y_reject() {
         encoded(&hello),
         [
             1, 0, 0, 0, 12, // cabecera
-            0, 1, // versión
+            0, 2, // versión
             2, b'P', b'C', // nombre
             0x80, 0x0f, // 1920
             0xb8, 0x08, // 1080
             0xe0, 0xd4, 0x03, // 60 000 mHz
+        ]
+    );
+    let welcome = Message::Welcome(Welcome {
+        version: 2,
+        codec: Codec::H264,
+        mode: DisplayMode {
+            width: 1920,
+            height: 1080,
+            refresh_mhz: 60_000,
+        },
+    });
+    assert_eq!(
+        encoded(&welcome),
+        [
+            2, 0, 0, 0, 10, 0, 2, 1, 0x80, 0x0f, 0xb8, 0x08, 0xe0, 0xd4, 0x03
         ]
     );
     let reject = Message::Reject {
@@ -116,7 +133,7 @@ fn mensaje_truncado_en_cada_posicion() {
         // Contenido corto con una cabecera coherente. Un video sin datos es válido.
         let payload = &bytes[HEADER_LEN..];
         let required = match message {
-            Message::VideoFrame(_) => 17,
+            Message::VideoFrame(_) => 25,
             _ => payload.len(),
         };
         for end in 0..required {
@@ -140,6 +157,7 @@ fn longitud_excesiva() {
     let frame = Message::VideoFrame(VideoFrame {
         sequence: 0,
         timestamp_us: 0,
+        sent_us: 0,
         keyframe: false,
         data: vec![0; MAX_VIDEO_LEN],
     });
@@ -162,9 +180,19 @@ fn tipo_desconocido() {
 #[test]
 fn version_distinta_se_detecta_aunque_cambie_el_resto() {
     assert_eq!(
-        decode(MessageKind::Hello, &[0, 2, 255, 255, 255]),
-        Err(ProtocolError::UnsupportedVersion(2))
+        decode(MessageKind::Hello, &[0, 3, 255, 255, 255]),
+        Err(ProtocolError::UnsupportedVersion(3))
     );
+}
+
+#[test]
+fn codec_desconocido() {
+    for codec in [0, 2, 255] {
+        assert_eq!(
+            decode(MessageKind::Welcome, &[0, 2, codec, 1, 1, 0xe0, 0xd4, 0x03]),
+            Err(ProtocolError::UnknownCodec(codec))
+        );
+    }
 }
 
 #[test]
@@ -187,6 +215,7 @@ fn valores_fuera_de_rango() {
     for mode in bad_modes {
         let welcome = Message::Welcome(Welcome {
             version: PROTOCOL_VERSION,
+            codec: Codec::H264,
             mode,
         });
         assert!(matches!(
@@ -197,7 +226,7 @@ fn valores_fuera_de_rango() {
 
     // Al recibir: ancho 0, motivo de 257 bytes, bytes sobrantes e indicador desconocido.
     assert_eq!(
-        decode(MessageKind::Welcome, &[0, 1, 0, 1, 0xe0, 0xd4, 0x03]),
+        decode(MessageKind::Welcome, &[0, 2, 1, 0, 1, 0xe0, 0xd4, 0x03]),
         Err(ProtocolError::InvalidField("resolución"))
     );
     let mut long_reason = vec![0x81, 0x02];
@@ -214,8 +243,8 @@ fn valores_fuera_de_rango() {
         decode(MessageKind::RequestKeyframe, &[0]),
         Err(ProtocolError::TrailingBytes(1))
     );
-    let mut frame = [0; 17];
-    frame[16] = 2;
+    let mut frame = [0; 25];
+    frame[24] = 2;
     assert!(matches!(
         decode(MessageKind::VideoFrame, &frame),
         Err(ProtocolError::InvalidField(_))

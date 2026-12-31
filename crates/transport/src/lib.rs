@@ -4,6 +4,7 @@ mod clock;
 mod connection;
 mod error;
 mod handshake;
+mod histogram;
 mod tcp;
 
 use std::time::Instant;
@@ -14,6 +15,7 @@ pub use clock::{latency_us, now_us};
 pub use connection::{Connection, Notice};
 pub use error::TransportError;
 pub use handshake::{HANDSHAKE_TIMEOUT, client_handshake, server_handshake};
+pub use histogram::Histogram;
 pub use tcp::{IO_TIMEOUT, TcpTransport};
 
 /// Canal de mensajes entre los dos equipos.

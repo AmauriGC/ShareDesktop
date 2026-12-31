@@ -9,6 +9,7 @@ pub enum ProtocolError {
     Truncated,
     TrailingBytes(usize),
     UnsupportedVersion(u16),
+    UnknownCodec(u8),
     InvalidField(&'static str),
     Malformed,
 }
@@ -26,6 +27,7 @@ impl fmt::Display for ProtocolError {
                 f,
                 "versión de protocolo {version} no compatible; se necesita la {PROTOCOL_VERSION}"
             ),
+            Self::UnknownCodec(codec) => write!(f, "códec de video desconocido: {codec}"),
             Self::InvalidField(field) => write!(f, "valor no válido en {field}"),
             Self::Malformed => write!(f, "contenido del mensaje no válido"),
         }

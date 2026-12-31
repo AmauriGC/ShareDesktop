@@ -9,7 +9,7 @@ mod message;
 
 pub use codec::{HEADER_LEN, Header, MAX_CONTROL_LEN, MAX_VIDEO_LEN, decode, encode};
 pub use error::ProtocolError;
-pub use message::{DisplayMode, Hello, Message, MessageKind, VideoFrame, Welcome};
+pub use message::{Codec, DisplayMode, Hello, Message, MessageKind, VideoFrame, Welcome};
 
 /// Versión que habla este programa.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;

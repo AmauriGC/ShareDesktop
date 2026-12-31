@@ -29,12 +29,16 @@ impl Pacer {
 
     /// Pasa al siguiente turno. Los turnos completos ya perdidos se omiten, en
     /// lugar de recuperarlos con una ráfaga de cuadros viejos.
-    pub fn advance(&mut self, now: Instant) {
+    ///
+    /// Devuelve el turno que se atiende.
+    pub fn advance(&mut self, now: Instant) -> u64 {
         let elapsed = now.saturating_duration_since(self.start).as_nanos();
         let current = elapsed * u128::from(self.refresh_mhz) / 1_000_000_000_000;
         let current = u64::try_from(current).unwrap_or(u64::MAX - 1);
         self.omitted += current.saturating_sub(self.tick);
-        self.tick = self.tick.max(current) + 1;
+        let tick = self.tick.max(current);
+        self.tick = tick + 1;
+        tick
     }
 
     fn due(&self, tick: u64) -> Instant {
@@ -67,7 +71,7 @@ mod tests {
         // El turno 1 era a los 100 ms; a los 450 ms toca el 4.
         let late = start + Duration::from_millis(450);
         assert_eq!(pacer.until_due(late), Duration::ZERO);
-        pacer.advance(late);
+        assert_eq!(pacer.advance(late), 4);
         assert_eq!(pacer.omitted(), 3);
         assert_eq!(pacer.until_due(late), Duration::from_millis(50));
     }
