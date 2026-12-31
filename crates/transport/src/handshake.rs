@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use sharedesktop_protocol::{
     Codec, DisplayMode, Hello, MIN_PROTOCOL_VERSION, Message, PROTOCOL_VERSION, ProtocolError,
-    Welcome,
+    TEST_IMAGE, Welcome,
 };
 
 use crate::{Transport, TransportError};
@@ -18,12 +18,20 @@ fn capabilities() -> Vec<String> {
     CAPABILITIES.iter().map(ToString::to_string).collect()
 }
 
-/// Saludo del receptor. Devuelve el modo elegido por el host.
+/// Lo que el host responde al saludo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Accepted {
+    pub mode: DisplayMode,
+    /// Envía la imagen de prueba, no una pantalla.
+    pub is_test_image: bool,
+}
+
+/// Saludo del receptor.
 pub fn client_handshake(
     transport: &mut dyn Transport,
     name: String,
     mode: DisplayMode,
-) -> Result<DisplayMode, TransportError> {
+) -> Result<Accepted, TransportError> {
     transport.set_deadline(Some(Instant::now() + HANDSHAKE_TIMEOUT));
     let sent = transport.send(&Message::Hello(Hello {
         version: PROTOCOL_VERSION,
@@ -40,7 +48,10 @@ pub fn client_handshake(
         (Ok(other), _) => return Err(TransportError::Unexpected(other.kind())),
     };
     transport.set_deadline(None);
-    Ok(welcome.mode)
+    Ok(Accepted {
+        mode: welcome.mode,
+        is_test_image: welcome.capabilities.iter().any(|name| name == TEST_IMAGE),
+    })
 }
 
 /// Primera parte del saludo del host. El plazo lo pone quien llama.
@@ -58,14 +69,21 @@ pub fn receive_hello(transport: &mut dyn Transport) -> Result<Hello, TransportEr
 
 pub fn send_welcome(
     transport: &mut dyn Transport,
-    mode: DisplayMode,
+    Accepted {
+        mode,
+        is_test_image,
+    }: Accepted,
 ) -> Result<(), TransportError> {
+    let mut capabilities = capabilities();
+    if is_test_image {
+        capabilities.push(TEST_IMAGE.into());
+    }
     transport.send(&Message::Welcome(Welcome {
         version: PROTOCOL_VERSION,
         min_version: MIN_PROTOCOL_VERSION,
         codec: Codec::H264,
         mode,
-        capabilities: capabilities(),
+        capabilities,
     }))
 }
 

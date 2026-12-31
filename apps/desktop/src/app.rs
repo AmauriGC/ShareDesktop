@@ -156,6 +156,8 @@ pub(crate) struct Sharing {
 pub(crate) struct Viewing {
     program: Program,
     pub address: String,
+    /// Nombre del equipo, si ya se conoce.
+    pub name: Option<String>,
     pub is_pairing: bool,
     /// El otro equipo ya aceptó el código.
     paired: bool,
@@ -236,15 +238,16 @@ impl App {
                 let peer = self
                     .peer(&huella)
                     .ok_or("ese equipo ya no está emparejado")?;
+                let name = peer.name.clone();
                 let address = peer
                     .address
                     .clone()
                     .ok_or("no se conoce la dirección de ese equipo; emparéjalo otra vez")?;
-                self.watch(address, false)?;
+                self.watch(address, Some(name))?;
             }
             Request::Emparejar { direccion } => {
                 let address = parse_address(direccion.trim())?;
-                self.watch(address.to_string(), true)?;
+                self.watch(address.to_string(), None)?;
             }
             Request::Codigo { codigo } => {
                 let viewing = self
@@ -447,7 +450,8 @@ impl App {
         Ok(())
     }
 
-    fn watch(&mut self, address: String, pair: bool) -> Result<(), String> {
+    /// Sin nombre, primero hay que emparejarse.
+    fn watch(&mut self, address: String, name: Option<String>) -> Result<(), String> {
         if self.viewing.is_some() {
             return Err("ya se está viendo otro equipo; detenlo antes".into());
         }
@@ -455,7 +459,8 @@ impl App {
             .launch(&self.places.receiver)?
             .arg("--conectar")
             .arg(&address);
-        if pair {
+        let is_pairing = name.is_none();
+        if is_pairing {
             launch = launch.arg("--emparejar");
         } else {
             if self.settings.fullscreen {
@@ -469,7 +474,8 @@ impl App {
         self.viewing = Some(Viewing {
             program,
             address,
-            is_pairing: pair,
+            name,
+            is_pairing,
             paired: false,
             needs_code: false,
             peer: None,
@@ -570,6 +576,7 @@ impl App {
             Event::CodeNeeded => viewing.needs_code = true,
             Event::Paired { nombre } => {
                 viewing.paired = true;
+                viewing.name = Some(nombre.clone());
                 self.say(false, format!("Emparejado con {nombre}"));
                 self.refresh_peers();
             }
@@ -612,7 +619,7 @@ impl App {
             );
         }
         if ended.paired
-            && let Err(error) = self.watch(ended.address, false)
+            && let Err(error) = self.watch(ended.address, ended.name)
         {
             self.say(true, error);
         }

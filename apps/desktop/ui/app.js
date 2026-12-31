@@ -118,7 +118,7 @@ function avisos() {
   }
   const o = v.viendo;
   if (o) {
-    const texto = o.equipo ? `Viendo la pantalla de ${o.equipo.nombre}` : o.emparejando ? `Emparejando con ${o.direccion}` : `Conectando con ${o.direccion}`;
+    const texto = o.equipo ? `Viendo la pantalla de ${o.equipo.nombre}` : o.emparejando ? `Emparejando con ${o.direccion}` : `Conectando con ${o.nombre || o.direccion}`;
     lista.push(h('div', { clase: 'aviso', 'data-clave': 'ver' }, icono('pc'), h('span', null, h('strong', null, texto)),
       boton('Detener', 'stop', () => pedir({ pide: 'detener_ver' }))));
   }
@@ -158,12 +158,14 @@ function mensajes() {
 function inicio() {
   const abrir = (panel) => () => poner({ panel: ui.panel === panel ? null : panel });
   const compartir = [['rect', { x: 3, y: 3, width: 84, height: 54, rx: 6, class: 'lleno' }], ['path', { d: 'M29 74h32' }], ['rect', { x: 98, y: 16, width: 49, height: 41, rx: 6, 'stroke-dasharray': '8 6' }]];
+  const [nombre, nota, ocupado] = v.comparte_escritorio ? ['Compartir mi escritorio', 'Otro equipo muestra una pantalla de este', 'Ya se está compartiendo']
+    : ['Probar la conexión', 'Envía una imagen de prueba. Compartir este escritorio llega en la próxima versión', 'Ya se está enviando la imagen de prueba'];
   const usar = [['rect', { x: 60, y: 3, width: 87, height: 56, rx: 6 }], ['path', { d: 'M88 76h32M3 31h40M30 18l14 13-14 13' }]];
   return [
     titulo('home', '¿Qué hará este equipo?'),
     h('div', { clase: 'grandes' },
       h('button', { type: 'button', clase: 'grande go', onclick: abrir('compartir'), 'aria-expanded': String(ui.panel === 'compartir'), disabled: !!v.compartiendo },
-        dibujo(150, 84, '', compartir), h('span', null, h('strong', null, 'Compartir mi escritorio'), h('small', null, v.compartiendo ? (v.compartiendo.codigo ? 'Esperando el código' : 'Ya se está compartiendo') : 'Otro equipo muestra una pantalla de este'))),
+        dibujo(150, 84, '', compartir), h('span', null, h('strong', null, nombre), h('small', null, v.compartiendo ? (v.compartiendo.codigo ? 'Esperando el código' : ocupado) : nota))),
       h('button', { type: 'button', clase: 'grande', onclick: abrir('ver'), 'aria-expanded': String(ui.panel === 'ver'), disabled: !!v.viendo },
         dibujo(150, 84, '', usar), h('span', null, h('strong', null, 'Usar como pantalla'), h('small', null, v.viendo ? 'Ya se está viendo otro equipo' : 'Muestra el escritorio de otro equipo')))),
     v.compartiendo && v.compartiendo.codigo && mostrarCodigo(v.compartiendo),
@@ -205,10 +207,10 @@ function panelCompartir() {
   const elegida = pantallas.some(([n]) => n === ui.pantalla) ? ui.pantalla : pantallas[0][0];
   const conocidos = v.equipos.filter((e) => e.puede_verme).length;
   const empezar = (emparejar) => () => pedir({ pide: 'compartir', pantalla: elegida === 'prueba' ? null : elegida, red: ui.red, emparejar });
-  const notaPantalla = !v.pantallas.length ? 'Compartir el escritorio todavía no funciona en este sistema. La imagen de prueba sirve para probar la conexión.'
+  const notaPantalla = !v.pantallas.length ? 'No se encontró ninguna pantalla. La imagen de prueba sirve para probar la conexión.'
     : elegida === 'prueba' ? 'Sirve para probar la conexión sin enseñar tu escritorio.' : 'El otro equipo verá todo lo que aparezca en ella.';
-  return h('section', { clase: 'caja', id: 'panel-compartir', 'aria-label': 'Compartir' },
-    fila('screens', 'Qué se comparte', notaPantalla, grupo('Qué se comparte', pantallas, elegida, (pantalla) => poner({ pantalla }))),
+  return h('section', { clase: 'caja', id: 'panel-compartir', 'aria-label': v.comparte_escritorio ? 'Compartir' : 'Probar la conexión' },
+    v.comparte_escritorio && fila('screens', 'Qué se comparte', notaPantalla, grupo('Qué se comparte', pantallas, elegida, (pantalla) => poner({ pantalla }))),
     fila('wifi', 'Quién puede conectarse', ui.red ? 'Los equipos emparejados que estén en tu red.' : 'Solo programas de este mismo equipo. Para hacer pruebas.',
       grupo('Quién puede conectarse', [[true, 'Mi red', 'wifi'], [false, 'Solo este equipo', 'laptop']], ui.red, (red) => poner({ red }))),
     h('div', { clase: 'seg' },
@@ -228,7 +230,7 @@ function panelVer() {
 }
 
 function equipo(e) {
-  const datos = [e.puedo_verlo && 'Puedes ver su pantalla', e.puede_verme && 'Puede ver la tuya', e.direccion].filter(Boolean).join('. ');
+  const datos = [e.puedo_verlo && 'Puedes ver su pantalla', e.puede_verme && 'Puede ver la tuya'].filter(Boolean).join('. ');
   const ocupado = !!v.viendo;
   const olvidando = ui.olvidar === e.huella;
   return h('div', { clase: 'row', 'data-clave': e.huella },
@@ -236,7 +238,7 @@ function equipo(e) {
     olvidando
       ? h('div', { clase: 'seg', role: 'group', 'aria-label': `Olvidar ${e.nombre}` }, boton('Sí, olvidar', 'trash', () => { ui.olvidar = null; pedir({ pide: 'olvidar', huella: e.huella }); }, { clase: 'go' }), boton('No', null, () => poner({ olvidar: null })))
       : h('div', { clase: 'seg' },
-        e.puedo_verlo && boton(e.lo_veo ? 'Conectado' : 'Conectar', e.lo_veo ? 'check' : 'link', () => pedir({ pide: 'ver', huella: e.huella }), { 'aria-pressed': String(e.lo_veo), disabled: ocupado, 'aria-label': `${e.lo_veo ? 'Conectado con' : 'Conectar con'} ${e.nombre}` }),
+        e.puedo_verlo && boton(e.lo_veo ? 'Conectado' : 'Conectar', e.lo_veo ? 'check' : 'link', () => pedir({ pide: 'ver', huella: e.huella }), { 'aria-pressed': String(e.lo_veo), disabled: ocupado, 'data-ayuda': e.direccion || undefined, 'aria-description': e.direccion ? `Dirección ${e.direccion}` : undefined, 'aria-label': `${e.lo_veo ? 'Conectado con' : 'Conectar con'} ${e.nombre}` }),
         boton('Olvidar', 'trash', () => poner({ olvidar: e.huella }), { 'aria-label': `Olvidar ${e.nombre}` })));
 }
 
@@ -247,7 +249,7 @@ function pantallas() {
   const no = { disabled: true };
   return [
     h('div', { clase: 'cabecera' }, titulo('screens', 'Pantallas'), grupo('Modo', [['extender', 'Extender', 'extend'], ['duplicar', 'Duplicar', 'copy'], ['otra', 'Solo la otra', 'pc']], 'duplicar', () => {}, no)),
-    h('div', { clase: 'aviso', role: 'note' }, icono('lock'), h('span', null, h('strong', null, `${f.motivo}.`), ' Por ahora el otro equipo muestra una copia de la pantalla que elijas en Inicio.')),
+    h('div', { clase: 'aviso', role: 'note' }, icono('lock'), h('span', null, h('strong', null, `${f.motivo}.`), v.comparte_escritorio ? ' Por ahora el otro equipo muestra una copia de la pantalla que elijas en Inicio.' : ' Compartir este escritorio llega en la próxima versión.')),
     h('p', null, 'Así están ahora las pantallas de este equipo. Para moverlas, usa los ajustes de tu sistema.'),
     mesa(),
     tarjeta(null,

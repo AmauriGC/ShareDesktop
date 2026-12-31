@@ -92,7 +92,8 @@ impl OrExit for Option<String> {
 
 const PHOTO_HEADER: &str = "/9j/4AAEAQL/wAALCABkAKABAREA";
 
-/// Hace de aplicación. `?tema=noche-paisaje&caso=codigo` elige qué se ve. Con
+/// Hace de aplicación. Con `&sistema=linux`, como donde no se puede compartir el
+/// escritorio. `?tema=noche-paisaje&caso=codigo` elige qué se ve. Con
 /// `?tema=mono-foto&foto=clara`, también la imagen: oscura, clara o detalle.
 const SCRIPT: &str = r#"'use strict';
 {
@@ -100,6 +101,8 @@ const opciones = new URLSearchParams(location.search);
 const vista = @VISTA@;
 const temas = @TEMAS@;
 vista.tema = temas[opciones.get('tema') || 'mono-color'];
+vista.comparte_escritorio = opciones.get('sistema') !== 'linux';
+if (!vista.comparte_escritorio) vista.pantallas = [];
 const equipo = (huella, nombre, datos) => ({ huella, corta: huella, nombre, direccion: '192.0.2.10:7420', puede_verme: true, puedo_verlo: true, me_ve: false, lo_veo: false, imagen: null, ...datos });
 const conectado = { nombre: 'Portátil del salón', ancho: 1920, alto: 1200, hz: 60 };
 const estado = (nombres, base) => ({ cuadros_por_segundo: 59.8, mbps: 12.4, retraso_ms: 18.2, retraso_p99_ms: 27.9, errores: 0, omitidos_codificar: 2, omitidos_red: 0, etapas: nombres.map((nombre, i) => ({ nombre, ms: base[i] })) });
@@ -108,6 +111,7 @@ const casos = {
   nada() {},
   vacio() { vista.equipos = []; },
   codigo() { vista.compartiendo = { que: 'la pantalla 1', direccion: '192.0.2.20:7420', codigo: { texto: '123456', intentos: 3, segundos: 94 }, equipo: null, estado: null }; },
+  conectando() { vista.viendo = { direccion: '192.0.2.10:7420', nombre: 'Portátil del salón', emparejando: false, falta_codigo: false, equipo: null, estado: null }; },
   escribir() { vista.viendo = { direccion: '192.0.2.10:7420', emparejando: true, falta_codigo: true, equipo: null, estado: null }; },
   activo() {
     vista.equipos[0].me_ve = true;

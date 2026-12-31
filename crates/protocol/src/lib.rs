@@ -8,7 +8,7 @@ mod codec;
 mod error;
 mod message;
 
-pub use capabilities::{MAX_CAPABILITIES, MAX_CAPABILITY_LEN, shared_capabilities};
+pub use capabilities::{MAX_CAPABILITIES, MAX_CAPABILITY_LEN, TEST_IMAGE, shared_capabilities};
 pub use codec::{HEADER_LEN, Header, MAX_VIDEO_LEN, Role, decode, encode};
 pub use error::ProtocolError;
 pub use message::{

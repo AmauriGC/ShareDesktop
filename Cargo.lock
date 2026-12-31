@@ -3426,6 +3426,7 @@ dependencies = [
 name = "sharedesktop-receiver"
 version = "0.1.0"
 dependencies = [
+ "png",
  "sharedesktop-control",
  "sharedesktop-protocol",
  "sharedesktop-security",

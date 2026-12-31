@@ -23,7 +23,7 @@ use std::{
 use sharedesktop_control::{Controls, Event, Reporter};
 use sharedesktop_protocol::{DisplayMode, Message};
 use sharedesktop_security::{Permission, Store};
-use sharedesktop_transport::{Connection, Notice, TransportError, send_welcome};
+use sharedesktop_transport::{Accepted, Connection, Notice, TransportError, send_welcome};
 use sharedesktop_video::{Captured, Content, FrameSource, SourceError};
 
 use desk::{Desk, Visitor};
@@ -228,7 +228,11 @@ fn serve_session(
             return Err(TransportError::Internal(reason));
         }
     };
-    send_welcome(&mut transport, mode)?;
+    let accepted = Accepted {
+        mode,
+        is_test_image: source.is_test_image(),
+    };
+    send_welcome(&mut transport, accepted)?;
     options.reporter.console(&format!(
         "Compartiendo con {:?}: {}x{} a {} mHz",
         visitor.name, mode.width, mode.height, mode.refresh_mhz

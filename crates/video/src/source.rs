@@ -36,6 +36,11 @@ pub trait FrameSource {
 
     /// Olvida la última imagen. La próxima llega completa, como `Captured::New`.
     fn discard(&mut self);
+
+    /// Es una imagen generada para probar la conexión, no una pantalla.
+    fn is_test_image(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

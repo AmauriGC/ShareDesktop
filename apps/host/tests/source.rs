@@ -134,9 +134,10 @@ fn start(test: &str, before: Vec<Event>) -> (Sender<Event>, Host, Result<Client,
         result
     });
     let mut transport = connect(addr, &store);
-    let client = client_handshake(&mut transport, "prueba".into(), MODE).map(|mode| Client {
+    let client = client_handshake(&mut transport, "prueba".into(), MODE).map(|accepted| Client {
         transport,
-        decoder: OpenH264Decoder::new(mode.width.into(), mode.height.into()).unwrap(),
+        decoder: OpenH264Decoder::new(accepted.mode.width.into(), accepted.mode.height.into())
+            .unwrap(),
         image: I420Frame::default(),
         confirms: true,
         last: 0,

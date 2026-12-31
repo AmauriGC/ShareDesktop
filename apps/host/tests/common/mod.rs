@@ -14,7 +14,7 @@ use std::{
 
 use sharedesktop_protocol::DisplayMode;
 use sharedesktop_security::{Permission, Purpose, Store};
-use sharedesktop_transport::{TlsTransport, Transport, receive_hello, send_welcome};
+use sharedesktop_transport::{Accepted, TlsTransport, Transport, receive_hello, send_welcome};
 use sharedesktop_video::{Captured, FrameSource, I420Frame, SourceError, Timing};
 
 pub fn listen() -> (TcpListener, SocketAddr) {
@@ -76,7 +76,11 @@ pub fn accept(listener: &TcpListener, store: &Store, mode: DisplayMode) -> TlsTr
     let mut server =
         TlsTransport::accept(stream, store.identity(), Purpose::Session, deadline()).unwrap();
     receive_hello(&mut server).unwrap();
-    send_welcome(&mut server, mode).unwrap();
+    let accepted = Accepted {
+        mode,
+        is_test_image: false,
+    };
+    send_welcome(&mut server, accepted).unwrap();
     server.set_deadline(None);
     server
 }

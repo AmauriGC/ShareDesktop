@@ -142,6 +142,10 @@ impl FrameSource for Pattern {
     fn discard(&mut self) {
         self.drawn = 0;
     }
+
+    fn is_test_image(&self) -> bool {
+        true
+    }
 }
 
 /// Posición que va y vuelve entre 0 y `limit`.

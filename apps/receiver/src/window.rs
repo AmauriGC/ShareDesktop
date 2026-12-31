@@ -25,6 +25,7 @@ use crate::{
     Options,
     decode::Output,
     done::Confirmations,
+    icon,
     latest::{Image, Latest},
     scale::Scaler,
     session::{Session, run_session},
@@ -189,6 +190,8 @@ impl View {
     fn new(
         event_loop: &ActiveEventLoop,
         Session {
+            name,
+            is_test_image,
             mode,
             same_computer,
         }: Session,
@@ -201,18 +204,15 @@ impl View {
             .map(|monitor| monitor.size());
         // En píxeles físicos: el escalado de Windows agrandaría la imagen.
         let size = initial_size((mode.width.into(), mode.height.into()), screen);
-        let window = Rc::new(
-            event_loop.create_window(
-                Window::default_attributes()
-                    .with_title("ShareDesktop")
-                    .with_inner_size(size)
-                    .with_fullscreen(options.fullscreen.then_some(Fullscreen::Borderless(None)))
-                    // Si no, la pantalla capturada mostraría la propia ventana y se
-                    // repetiría sin fin. Con otro equipo no hace falta, e impediría
-                    // tomar capturas de la ventana. En Linux no tiene efecto.
-                    .with_content_protected(same_computer),
-            )?,
-        );
+        let attributes = Window::default_attributes()
+            .with_title(title(&name, is_test_image))
+            .with_inner_size(size)
+            .with_fullscreen(options.fullscreen.then_some(Fullscreen::Borderless(None)))
+            // Si no, la pantalla capturada mostraría la propia ventana y se repetiría
+            // sin fin. Con otro equipo no hace falta, e impediría tomar capturas de la
+            // ventana. En Linux no tiene efecto.
+            .with_content_protected(same_computer);
+        let window = Rc::new(event_loop.create_window(icon::apply(attributes))?);
         let context = Context::new(Rc::clone(&window))?;
         let surface = Surface::new(&context, Rc::clone(&window))?;
         let actual = window.inner_size();
@@ -289,6 +289,25 @@ impl View {
     }
 }
 
+/// El nombre viene del otro equipo: se acorta y se le quita lo que no se puede mostrar.
+fn title(name: &str, is_test_image: bool) -> String {
+    const MAX_CHARS: usize = 60;
+    let what = if is_test_image {
+        "Imagen de prueba"
+    } else {
+        "Pantalla"
+    };
+    let name: String = name
+        .chars()
+        .filter(|letter| !letter.is_control())
+        .take(MAX_CHARS)
+        .collect();
+    match name.trim() {
+        "" => format!("{what} de otro equipo"),
+        name => format!("{what} de {name}"),
+    }
+}
+
 /// Tamaño del video, o el mayor con su proporción que quepa con holgura.
 fn initial_size(video: (u32, u32), screen: Option<PhysicalSize<u32>>) -> PhysicalSize<u32> {
     let (width, height) = video;
@@ -311,6 +330,15 @@ fn initial_size(video: (u32, u32), screen: Option<PhysicalSize<u32>>) -> Physica
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_titulo_dice_que_se_ve_y_de_quien() {
+        assert_eq!(title("SALA", false), "Pantalla de SALA");
+        assert_eq!(title("SALA", true), "Imagen de prueba de SALA");
+        assert_eq!(title(" \n\0", false), "Pantalla de otro equipo");
+        assert_eq!(title("a\u{1b}b\0", false), "Pantalla de ab");
+        assert_eq!(title(&"ñ".repeat(200), false).chars().count(), 72);
+    }
 
     #[test]
     fn tamano_inicial() {

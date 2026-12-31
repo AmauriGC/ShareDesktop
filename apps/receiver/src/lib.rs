@@ -4,6 +4,7 @@
 mod connect;
 mod decode;
 mod done;
+mod icon;
 mod latest;
 mod scale;
 mod sequence;

@@ -17,7 +17,9 @@ use sharedesktop_protocol::Message;
 pub use clock::now_us;
 pub use connection::{Connection, Notice, Waker};
 pub use error::TransportError;
-pub use handshake::{HANDSHAKE_TIMEOUT, client_handshake, receive_hello, reject, send_welcome};
+pub use handshake::{
+    Accepted, HANDSHAKE_TIMEOUT, client_handshake, receive_hello, reject, send_welcome,
+};
 pub use histogram::Histogram;
 pub use local::{
     DEFAULT_PORT, Interface, LocalNetwork, choose_interface, is_allowed, parse_address,

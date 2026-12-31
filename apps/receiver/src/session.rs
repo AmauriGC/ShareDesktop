@@ -7,7 +7,9 @@ use std::{
 use sharedesktop_control::{Event, NotApplied, QualityChange};
 use sharedesktop_protocol::{DisplayMode, Message};
 use sharedesktop_security::{Permission, Store, computer_name};
-use sharedesktop_transport::{Connection, Notice, TransportError, client_handshake, now_us};
+use sharedesktop_transport::{
+    Accepted, Connection, Notice, TransportError, client_handshake, now_us,
+};
 use sharedesktop_video::VideoError;
 
 use crate::{
@@ -30,8 +32,11 @@ const REQUESTED_MODE: DisplayMode = DisplayMode {
 };
 
 /// Lo que la ventana necesita saber al empezar.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Session {
+    /// Nombre del host. Lo eligió él: solo sirve para mostrarlo.
+    pub name: String,
+    pub is_test_image: bool,
     pub mode: DisplayMode,
     /// El host es este mismo equipo y podría estar capturando la ventana.
     pub same_computer: bool,
@@ -50,28 +55,32 @@ pub fn run_session(
     let mut transport = connect(addr, store)?;
     let same_computer = addr.ip().to_canonical().is_loopback()
         || transport.peer() == store.identity().fingerprint();
-    let mode = client_handshake(&mut transport, computer_name(), REQUESTED_MODE)?;
+    let Accepted {
+        mode,
+        is_test_image,
+    } = client_handshake(&mut transport, computer_name(), REQUESTED_MODE)?;
     options.reporter.console(&format!(
         "Conectado: {}x{} a {} mHz",
         mode.width, mode.height, mode.refresh_mhz
     ));
-    if options.reporter.is_control() {
-        let known = store
-            .find(transport.peer(), Permission::WeCanView)
-            .ok()
-            .flatten();
-        options.reporter.event(Event::Connected {
-            nombre: known.map_or_else(String::new, |peer| peer.name),
-            huella: transport.peer().to_hex(),
-            ancho: mode.width.into(),
-            alto: mode.height.into(),
-            hz: mode.refresh_mhz / 1000,
-        });
-    }
+    let name = store
+        .find(transport.peer(), Permission::WeCanView)
+        .ok()
+        .flatten()
+        .map_or_else(String::new, |peer| peer.name);
+    options.reporter.event(Event::Connected {
+        nombre: name.clone(),
+        huella: transport.peer().to_hex(),
+        ancho: mode.width.into(),
+        alto: mode.height.into(),
+        hz: mode.refresh_mhz / 1000,
+    });
 
     let size = (mode.width.into(), mode.height.into());
     let confirmations = Confirmations::default();
     let session = Session {
+        name,
+        is_test_image,
         mode,
         same_computer,
     };

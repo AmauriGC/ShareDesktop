@@ -111,6 +111,7 @@ fn empareja_comparte_ve_cambia_la_calidad_y_detiene() {
     let mut app = app("completo");
     let view = connect(&mut app);
     let peer = &view["equipos"][0];
+    assert_eq!(view["viendo"]["nombre"], peer["nombre"]);
     assert_eq!(
         (&peer["me_ve"], &peer["lo_veo"]),
         (&json!(true), &json!(true))
@@ -149,6 +150,8 @@ fn empareja_comparte_ve_cambia_la_calidad_y_detiene() {
         view["compartiendo"]["equipo"].is_null()
     });
     ask(&mut app, json!({"pide": "ver", "huella": fingerprint})).unwrap();
+    let peers = app.view()["equipos"].clone();
+    assert_eq!(app.view()["viendo"]["nombre"], peers[0]["nombre"]);
     wait_for(&mut app, "la segunda conexión", |view| {
         view["compartiendo"]["equipo"].is_object() && view["viendo"]["equipo"].is_object()
     });

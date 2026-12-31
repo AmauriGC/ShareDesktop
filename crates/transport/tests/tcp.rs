@@ -10,8 +10,8 @@ use std::{
 
 use sharedesktop_protocol::{DisplayMode, Hello, Message, MessageKind, ProtocolError, Role};
 use sharedesktop_transport::{
-    HANDSHAKE_TIMEOUT, TcpTransport, Transport, TransportError, client_handshake, receive_hello,
-    reject, send_welcome,
+    Accepted, HANDSHAKE_TIMEOUT, TcpTransport, Transport, TransportError, client_handshake,
+    receive_hello, reject, send_welcome,
 };
 
 const MODE: DisplayMode = DisplayMode {
@@ -34,15 +34,29 @@ fn receive(server: &mut TcpTransport) -> Result<Hello, TransportError> {
 
 #[test]
 fn saludo_correcto() {
+    for is_test_image in [false, true] {
+        greet(is_test_image);
+    }
+}
+
+fn greet(is_test_image: bool) {
     let (client, mut server) = pair();
     let client = thread::spawn(move || {
         let mut client = TcpTransport::new(client, Role::Receiver).unwrap();
         client_handshake(&mut client, "prueba".into(), MODE)
     });
     let hello = receive(&mut server).unwrap();
-    send_welcome(&mut server, hello.mode).unwrap();
+    let accepted = Accepted {
+        mode: hello.mode,
+        is_test_image,
+    };
+    send_welcome(&mut server, accepted).unwrap();
     assert_eq!(hello.name, "prueba");
-    assert_eq!(client.join().unwrap().unwrap(), MODE);
+    let expected = Accepted {
+        mode: MODE,
+        is_test_image,
+    };
+    assert_eq!(client.join().unwrap().unwrap(), expected);
 }
 
 #[test]
