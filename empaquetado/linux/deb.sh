@@ -12,7 +12,7 @@ raiz=$obra/raiz
 mkdir -p "$raiz/DEBIAN" "$obra/debian"
 # `mktemp` la crea privada, y sus permisos pasarían a la raíz del equipo.
 chmod 755 "$raiz"
-"$aqui/colocar.sh" "$programas" "$licencias" "$raiz"
+bash "$aqui/colocar.sh" "$programas" "$licencias" "$raiz"
 install -Dm644 "$aqui/copyright" "$raiz/usr/share/doc/sharedesktop/copyright"
 
 printf 'Source: sharedesktop\n\nPackage: sharedesktop\nArchitecture: amd64\n' > "$obra/debian/control"

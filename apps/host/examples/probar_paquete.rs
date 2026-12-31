@@ -143,12 +143,14 @@ fn check_nasm(program: &Path, object: &Path) -> Outcome<()> {
     let object = std::fs::read(object)?;
     // Los trozos repetitivos, como el relleno, no demuestran nada.
     let chunks: HashSet<_> = object
-        .chunks_exact(CHUNK)
+        .as_chunks::<CHUNK>()
+        .0
+        .iter()
         .filter(|chunk| chunk.iter().collect::<HashSet<_>>().len() > CHUNK / 4)
         .collect();
     let program = std::fs::read(program)?;
     let found: HashSet<_> = program
-        .windows(CHUNK)
+        .array_windows::<CHUNK>()
         .filter(|window| chunks.contains(window))
         .collect();
     if found.len() < MIN_CHUNKS {

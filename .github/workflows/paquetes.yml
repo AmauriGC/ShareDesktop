@@ -118,7 +118,7 @@ jobs:
           curl --proto '=https' -fsSL -o nasm.zip \
             "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/win64/nasm-$NASM_VERSION-win64.zip"
           echo "$NASM_SHA256  nasm.zip" | sha256sum --check
-          unzip -q nasm.zip -d "$(cygpath -u "$RUNNER_TEMP")"
+          7z x -y -bso0 "-o$RUNNER_TEMP" nasm.zip
           echo "$RUNNER_TEMP\\nasm-$NASM_VERSION" >> "$GITHUB_PATH"
       - name: Compilar
         run: |
