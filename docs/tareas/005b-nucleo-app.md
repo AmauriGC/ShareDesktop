@@ -59,7 +59,7 @@ Cualquier ventana o interfaz, instaladores, monitor virtual, inicio con el siste
 - [x] Con `--control` se empareja, conecta, cambia la calidad y para, en `127.0.0.1` y con los programas reales.
 - [x] Al morir quien controla, host y receptor terminan en pocos segundos.
 - [x] La consola sigue funcionando igual sin `--control`.
-- [ ] fmt, clippy y test sin errores en Windows y en el CI de Linux.
+- [x] fmt, clippy y test sin errores en Windows y en el CI de Linux.
 
 ## Informe
 
@@ -94,7 +94,7 @@ En `feat/nucleo-app`, que sale de `feat/control-retraso` porque la 004 parte B e
 | Matar a quien controla, 3 veces | Host y receptor terminan en 0,2 s |
 | Cambiar a 5 Mbps y 30 Hz con el receptor conectado | Sigue conectado, a unos 30 cuadros por segundo, sin saltos ni errores |
 | Consola sin `--control`, comparada con la versión anterior: ayuda, emparejar bien y mal, y ver 3 s | Mismos textos y códigos de salida. Solo cambia la ayuda, por las opciones nuevas |
-| CI de Linux | Pendiente al escribir esto |
+| CI | Pasa en Ubuntu y Windows |
 
 No se usó `--red` ni se capturó la pantalla. Los datos de las pruebas son temporales.
 
