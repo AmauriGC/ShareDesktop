@@ -44,14 +44,22 @@ function Pedir($direccion, $expresion) {
 $bien = $false
 try {
   $pagina = $null
-  foreach ($i in 1..60) {
+  # La primera vez, WebView2 tarda bastante en un equipo recién creado.
+  foreach ($i in 1..180) {
     if ($proceso.HasExited) { throw "La aplicación se cerró con el código $($proceso.ExitCode)" }
     # El título solo cambia cuando la página ya recibió el estado desde Rust.
-    try { $pagina = (Invoke-RestMethod "http://127.0.0.1:$puerto/json") | Where-Object title -eq 'ShareDesktop: Inicio' } catch { }
+    try { $pagina = (Invoke-RestMethod "http://127.0.0.1:$puerto/json") | Where-Object title -eq 'ShareDesktop: Inicio'; $ultimo = '' } catch { $ultimo = "$_" }
     if ($pagina) { break }
     Start-Sleep -Milliseconds 500
   }
-  if (-not $pagina) { throw 'La página no llegó a dibujarse' }
+  if (-not $pagina) {
+    # Para saber por qué sin poder mirar la pantalla.
+    $proceso.Refresh()
+    Write-Host "Ventana: '$($proceso.MainWindowTitle)'. Último error: $ultimo"
+    try { (Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$puerto/json").Content | Write-Host } catch { }
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ForEach-Object { Write-Host $_.CommandLine }
+    throw 'La página no llegó a dibujarse'
+  }
   $proceso.Refresh()
   if ($proceso.MainWindowTitle -ne 'ShareDesktop') { throw "Título inesperado: '$($proceso.MainWindowTitle)'" }
   $version = Pedir $pagina.webSocketDebuggerUrl 'v.version'

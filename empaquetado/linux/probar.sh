@@ -49,7 +49,8 @@ done
 
 paso "Rutinas de NASM en los programas instalados"
 "$probador" nasm /usr/bin/sharedesktop-host "$objeto"
-"$probador" nasm /usr/bin/sharedesktop-receiver "$objeto"
+# `satd_sad` es del codificador. El receptor solo decodifica, y usa otras.
+"$probador" nasm /usr/bin/sharedesktop-receiver "$(dirname "$objeto")/mc_luma.o"
 
 # Una persona inventada, con todo dentro de una carpeta temporal.
 useradd -m -d /tmp/persona persona

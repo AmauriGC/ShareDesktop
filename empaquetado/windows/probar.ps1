@@ -43,7 +43,8 @@ foreach ($programa in $programas) {
 
 Paso 'Rutinas de NASM en los programas instalados'
 Probar nasm "$carpeta\sharedesktop-host.exe" $Objeto
-Probar nasm "$carpeta\sharedesktop-receiver.exe" $Objeto
+# `satd_sad` es del codificador. El receptor solo decodifica, y usa otras.
+Probar nasm "$carpeta\sharedesktop-receiver.exe" "$(Split-Path $Objeto)\mc_luma.o"
 
 Paso 'Emparejar, ver y abrir la aplicación'
 Probar emparejar $carpeta "$datos\datos"
