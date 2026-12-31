@@ -4,9 +4,10 @@ use std::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
+use sharedesktop_control::Reporter;
 use sharedesktop_protocol::Hello;
 use sharedesktop_security::{Fingerprint, Permission, Purpose, Store};
 use sharedesktop_transport::{TlsTransport, Transport, TransportError, receive_hello};
@@ -54,13 +55,18 @@ struct Active {
 }
 
 impl Desk {
-    pub fn open(listener: &TcpListener, store: &Store) -> Result<Self, TransportError> {
+    pub fn open(
+        listener: &TcpListener,
+        store: &Store,
+        reporter: &Reporter,
+    ) -> Result<Self, TransportError> {
         let shared = Arc::new(Shared::default());
         let acceptor = {
             let (shared, store) = (Arc::clone(&shared), store.clone());
-            Acceptor::start(listener, move |stream, deadline| {
+            let warn = reporter.clone();
+            Acceptor::start(listener, reporter, move |stream, deadline| {
                 if let Err(error) = shared.receive(stream, &store, deadline) {
-                    eprintln!("Conexión rechazada: {error}");
+                    warn.warn(&format!("Conexión rechazada: {error}"));
                 }
             })?
         };
@@ -70,19 +76,15 @@ impl Desk {
         })
     }
 
-    /// Espera al siguiente receptor.
-    pub fn next(&self) -> Visitor {
-        let mut state = self.shared.lock();
-        loop {
-            if let Some(visitor) = state.waiting.take() {
-                return visitor;
-            }
-            state = self
-                .shared
-                .arrived
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
+    /// Espera al siguiente receptor, como mucho `timeout`.
+    pub fn next(&self, timeout: Duration) -> Option<Visitor> {
+        let state = self.shared.lock();
+        let (mut state, _) = self
+            .shared
+            .arrived
+            .wait_timeout_while(state, timeout, |state| state.waiting.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        state.waiting.take()
     }
 
     /// Libera el puesto, salvo que ya lo ocupe la sesión que reemplaza a esta.

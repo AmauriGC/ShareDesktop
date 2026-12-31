@@ -63,6 +63,8 @@ Al terminar la sesión, el host resume el retraso y separa lo omitido **por codi
 cargo run --release -p sharedesktop-host --example red_simulada
 ```
 
+`--mbps N` y `--hz 30|60` fijan la calidad del host. `--control` es para que otro programa maneje al host o al receptor; a mano no hace falta.
+
 Para comparar la GPU con OpenH264 en Windows, con imágenes generadas en memoria:
 
 ```

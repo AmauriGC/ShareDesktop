@@ -81,6 +81,15 @@ impl OpenH264Encoder {
         Ok(self)
     }
 
+    /// Cambia los bits por segundo que se intentan no superar. Hay que llamarla antes
+    /// de codificar.
+    pub fn with_bitrate(mut self, bits_per_second: u32) -> Result<Self, VideoError> {
+        self.config = self.config.bitrate(BitRate::from_bps(bits_per_second));
+        self.raw = RawEncoder::with_api_config(OpenH264API::from_source(), self.config)?;
+        silence(&mut self.raw)?;
+        Ok(self)
+    }
+
     /// Como `new`, con un número de hilos entre 1 y 4. Sirve para comparar.
     pub fn with_threads(
         width: usize,

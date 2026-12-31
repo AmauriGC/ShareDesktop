@@ -1,11 +1,12 @@
 use std::{error::Error, net::TcpListener, process::ExitCode};
 
+use sharedesktop_control::{Controls, Event, PairingCode, Reporter, Role};
 use sharedesktop_host::{
-    Codec, DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, local_network, pair,
-    screen_capture, serve,
+    Codec, DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, hz_help, is_valid_hz,
+    is_valid_mbps, local_network, mbps_help, pair, screen_capture, serve,
 };
 use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
-use sharedesktop_transport::parse_address;
+use sharedesktop_transport::{PairingError, parse_address};
 use sharedesktop_video::{Content, FrameSource, SourceError, check_size};
 
 const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
@@ -16,6 +17,9 @@ const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
                            --resolucion, comparte al terminar
   --codificador CUÁL       auto (la GPU si funciona), gpu o cpu; auto si no se indica
   --en-vuelo N             cuadros sin confirmar antes de omitir, de 1 a 60; para medir
+  --mbps N                 Mbps que se intentan no superar, de 5 a 60
+  --hz N                   30 o 60 cuadros por segundo
+  --control                lo maneja otro programa: eventos y órdenes en JSON
   --diagnostico            muestra los mensajes internos del códec
   --listar-pantallas       muestra las pantallas y termina
   --listar-equipos         muestra los equipos emparejados y termina
@@ -37,6 +41,9 @@ enum Command {
         pair: bool,
         in_flight: usize,
         diagnostics: bool,
+        mbps: Option<u32>,
+        hz: Option<u32>,
+        control: bool,
         codec: Codec,
     },
     ListScreens,
@@ -51,24 +58,56 @@ enum Source {
 }
 
 fn main() -> ExitCode {
-    println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+    // Se mira antes que nada: hasta un error en las opciones debe salir como evento.
+    let reporter = if std::env::args().skip(1).any(|arg| arg == "--control") {
+        Reporter::Control
+    } else {
+        Reporter::Console
+    };
+    reporter.console(&format!(
+        "{} {}",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION")
+    ));
     let command = match parse_args(std::env::args().skip(1)) {
         Ok(command) => command,
         Err(message) => {
-            eprintln!("{message}\n{USAGE}");
+            if reporter.is_control() {
+                fail(&reporter, &message);
+            } else {
+                eprintln!("{message}\n{USAGE}");
+            }
             return ExitCode::from(2);
         }
     };
-    match execute(command) {
-        Ok(()) => ExitCode::SUCCESS,
+    match execute(command, &reporter) {
+        Ok(()) => {
+            reporter.event(Event::End {
+                motivo: "terminó".into(),
+            });
+            ExitCode::SUCCESS
+        }
         Err(error) => {
-            eprintln!("El host se detuvo: {error}");
+            if reporter.is_control() {
+                fail(&reporter, &error.to_string());
+            } else {
+                eprintln!("El host se detuvo: {error}");
+            }
             ExitCode::FAILURE
         }
     }
 }
 
-fn execute(command: Command) -> Result<(), Box<dyn Error>> {
+fn fail(reporter: &Reporter, message: &str) {
+    reporter.event(Event::Error {
+        mensaje: message.into(),
+    });
+    reporter.event(Event::End {
+        motivo: "error".into(),
+    });
+}
+
+fn execute(command: Command, reporter: &Reporter) -> Result<(), Box<dyn Error>> {
     if command == Command::ListScreens {
         return Ok(list_screens()?);
     }
@@ -93,11 +132,23 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
             pair,
             in_flight,
             diagnostics,
+            mbps,
+            hz,
+            control,
             codec,
         } => {
+            let controls = if control {
+                Controls::from_stdin(reporter)?
+            } else {
+                Controls::default()
+            };
             let options = Options {
                 max_in_flight: in_flight,
                 diagnostics,
+                mbps,
+                hz,
+                reporter: reporter.clone(),
+                controls,
                 codec,
                 ..Options::default()
             };
@@ -115,10 +166,11 @@ fn share(
 ) -> Result<(), Box<dyn Error>> {
     let listen = choose_address(reach, &*local_network())?;
     let addr = listen.addr;
+    let reporter = options.reporter.clone();
     let listener = TcpListener::bind(addr)
         .map_err(|error| format!("no se pudo escuchar en {addr}: {error}"))?;
     for note in &listen.notes {
-        println!("{note}");
+        reporter.say(note);
     }
     let on_this_computer = addr.ip().is_loopback();
     let connect = if on_this_computer {
@@ -129,22 +181,36 @@ fn share(
 
     // Nunca a la vez: mientras hay un código a la vista no se comparte nada.
     if pair_first {
-        let name = pair(&listener, store, &computer_name(), |code| {
-            println!(
+        let paired = pair(&listener, store, &computer_name(), &options, |code| {
+            // Es el único sitio por el que sale el código.
+            reporter.event(Event::Code {
+                codigo: PairingCode::new(code.reveal()),
+                segundos: CODE_LIFETIME.as_secs(),
+                intentos: ATTEMPTS,
+                direccion: addr.to_string(),
+            });
+            reporter.console(&format!(
                 "En el otro equipo ejecuta: sharedesktop-receiver{connect} --emparejar\n\n    \
                  Código: {}\n\nVale {} segundos y {ATTEMPTS} intentos",
                 code.reveal(),
                 CODE_LIFETIME.as_secs()
-            );
-        })?;
-        println!("Emparejado con {name:?}. A partir de ahora puede ver esta pantalla");
+            ));
+        });
+        let name = match paired {
+            Err(PairingError::Cancelled) => return Ok(()),
+            paired => paired?,
+        };
+        reporter.console(&format!(
+            "Emparejado con {name:?}. A partir de ahora puede ver esta pantalla"
+        ));
+        reporter.event(Event::Paired { nombre: name });
     }
     let Some(source) = source else {
         return Ok(());
     };
     if store.peers()?.iter().all(|peer| !peer.can_view_us) {
-        println!(
-            "Aviso: todavía no hay equipos emparejados que puedan conectarse; usa --emparejar"
+        reporter.console(
+            "Aviso: todavía no hay equipos emparejados que puedan conectarse; usa --emparejar",
         );
     }
 
@@ -158,9 +224,19 @@ fn share(
         }
     };
     let (width, height) = source.size();
-    println!("Esperando un receptor en {addr}, video de {width}x{height}");
+    reporter.console(&format!(
+        "Esperando un receptor en {addr}, video de {width}x{height}"
+    ));
+    reporter.event(Event::Ready {
+        papel: Role::Host,
+        direccion: addr.to_string(),
+        ancho: u32::try_from(width).ok(),
+        alto: u32::try_from(height).ok(),
+    });
     if !on_this_computer {
-        println!("En el otro equipo ejecuta: sharedesktop-receiver{connect}");
+        reporter.console(&format!(
+            "En el otro equipo ejecuta: sharedesktop-receiver{connect}"
+        ));
     }
     Ok(serve(&listener, store, source.as_mut(), &options)?)
 }
@@ -187,6 +263,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args.peekable();
     let (mut source, mut reach, mut pair, mut alone) = (None, None, false, None);
     let (mut in_flight, mut diagnostics, mut codec) = (None, false, None);
+    let (mut mbps, mut hz, mut control) = (None, None, false);
     let mut count = 0;
     while let Some(flag) = args.next() {
         count += 1;
@@ -219,6 +296,19 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     ))?;
                 in_flight.replace(limit).is_some()
             }
+            "--mbps" => {
+                let value = args.next().and_then(|value| value.parse().ok());
+                let value = value
+                    .filter(|&mbps| is_valid_mbps(mbps))
+                    .ok_or_else(mbps_help)?;
+                mbps.replace(value).is_some()
+            }
+            "--hz" => {
+                let value = args.next().and_then(|value| value.parse().ok());
+                let value = value.filter(|&hz| is_valid_hz(hz)).ok_or_else(hz_help)?;
+                hz.replace(value).is_some()
+            }
+            "--control" => std::mem::replace(&mut control, true),
             "--codificador" => {
                 let value = match args.next().as_deref() {
                     Some("auto") => Codec::Auto,
@@ -253,6 +343,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             pair,
             in_flight: in_flight.unwrap_or(DEFAULT_IN_FLIGHT),
             diagnostics,
+            mbps,
+            hz,
+            control,
             codec: codec.unwrap_or(Codec::Auto),
         }),
     }
@@ -283,6 +376,9 @@ mod tests {
             pair,
             in_flight: DEFAULT_IN_FLIGHT,
             diagnostics: false,
+            mbps: None,
+            hz: None,
+            control: false,
             codec: Codec::Auto,
         })
     }
@@ -313,13 +409,27 @@ mod tests {
                 share(screen, Address("192.168.0.10:7420".parse().unwrap()), true),
             ),
             (
-                &["--en-vuelo", "3", "--diagnostico", "--codificador", "cpu"],
+                &[
+                    "--en-vuelo",
+                    "3",
+                    "--diagnostico",
+                    "--mbps",
+                    "40",
+                    "--hz",
+                    "30",
+                    "--control",
+                    "--codificador",
+                    "cpu",
+                ],
                 Ok(Command::Share {
                     source: Some(DEFAULT_SOURCE),
                     reach: ThisComputer,
                     pair: false,
                     in_flight: 3,
                     diagnostics: true,
+                    mbps: Some(40),
+                    hz: Some(30),
+                    control: true,
                     codec: Codec::Cpu,
                 }),
             ),
@@ -352,6 +462,10 @@ mod tests {
             &["--en-vuelo", "61"],
             &["--diagnostico", "--diagnostico"],
             &["--olvidar"],
+            &["--mbps", "61"],
+            &["--mbps"],
+            &["--hz", "120"],
+            &["--listar-equipos", "--control"],
             &["--listar-equipos", "--red"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");

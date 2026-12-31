@@ -1,8 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/control",
     "crates/protocol",
     "crates/security",
+    "crates/settings",
     "crates/transport",
     "crates/video",
     "crates/platform-windows",
@@ -32,14 +34,17 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0"
+sharedesktop-control = { path = "crates/control" }
 sharedesktop-platform-windows = { path = "crates/platform-windows" }
 sharedesktop-protocol = { path = "crates/protocol" }
 sharedesktop-receiver = { path = "apps/receiver" }
 sharedesktop-security = { path = "crates/security" }
+sharedesktop-settings = { path = "crates/settings" }
 sharedesktop-transport = { path = "crates/transport" }
 sharedesktop-video = { path = "crates/video" }
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 spake2 = "0.4.0"
+toml = { version = "1.1", default-features = false, features = ["std", "parse", "display", "serde", "preserve_order"] }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",

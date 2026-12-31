@@ -17,6 +17,7 @@ use std::{
     time::Duration,
 };
 
+use sharedesktop_control::{Controls, Reporter};
 use sharedesktop_security::Store;
 use sharedesktop_transport::{DEFAULT_PORT, TransportError};
 
@@ -27,10 +28,16 @@ pub use window::run_windowed;
 /// Host de este mismo equipo.
 pub const LOCAL_HOST: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), DEFAULT_PORT);
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Options {
     /// Tiempo antes de despedirse. Sin valor, sigue hasta que el host termine.
     pub duration: Option<Duration>,
+    /// La ventana ocupa toda la pantalla al abrirse.
+    pub fullscreen: bool,
+    /// Adónde van los mensajes.
+    pub reporter: Reporter,
+    /// Órdenes de quien controla el programa.
+    pub controls: Controls,
 }
 
 /// Recibe y decodifica sin abrir ventana. Sirve para pruebas y mediciones.

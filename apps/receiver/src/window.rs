@@ -55,7 +55,7 @@ pub fn run_windowed(
     let session = {
         let proxy = event_loop.create_proxy();
         let (stop, latest, stats) = (Arc::clone(&stop), Arc::clone(&latest), stats.clone());
-        let (store, options) = (store.clone(), *options);
+        let (store, options) = (store.clone(), options.clone());
         std::thread::Builder::new()
             .name("sesion".into())
             .spawn(move || {
@@ -84,6 +84,7 @@ pub fn run_windowed(
         stats,
         view: None,
         error: None,
+        options: options.clone(),
     };
     let result = event_loop.run_app(&mut app);
     // La ventana desaparece ya, sin esperar a que la sesión se despida.
@@ -113,6 +114,7 @@ struct App {
     stats: SharedWindow,
     view: Option<View>,
     error: Option<String>,
+    options: Options,
 }
 
 struct View {
@@ -130,7 +132,7 @@ impl ApplicationHandler<Event> for App {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
             Event::Connected(session, confirmations) => {
-                match View::new(event_loop, session, confirmations) {
+                match View::new(event_loop, session, confirmations, &self.options) {
                     Ok(view) => {
                         view.window.request_redraw();
                         self.view = Some(view);
@@ -191,6 +193,7 @@ impl View {
             same_computer,
         }: Session,
         confirmations: Confirmations,
+        options: &Options,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let screen = event_loop
             .primary_monitor()
@@ -203,6 +206,7 @@ impl View {
                 Window::default_attributes()
                     .with_title("ShareDesktop")
                     .with_inner_size(size)
+                    .with_fullscreen(options.fullscreen.then_some(Fullscreen::Borderless(None)))
                     // Si no, la pantalla capturada mostraría la propia ventana y se
                     // repetiría sin fin. Con otro equipo no hace falta, e impediría
                     // tomar capturas de la ventana. En Linux no tiene efecto.
@@ -212,12 +216,12 @@ impl View {
         let context = Context::new(Rc::clone(&window))?;
         let surface = Surface::new(&context, Rc::clone(&window))?;
         let actual = window.inner_size();
-        println!(
+        options.reporter.console(&format!(
             "Ventana de {}x{} píxeles físicos, escala {}",
             actual.width,
             actual.height,
             window.scale_factor()
-        );
+        ));
         Ok(Self {
             window,
             surface,

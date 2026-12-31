@@ -10,6 +10,8 @@ mod pacer;
 mod pairing;
 mod pattern;
 mod platform;
+mod pulse;
+mod quality;
 mod stages;
 mod stream;
 
@@ -18,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use sharedesktop_control::{Controls, Event, Reporter};
 use sharedesktop_protocol::{DisplayMode, Message};
 use sharedesktop_security::{Permission, Store};
 use sharedesktop_transport::{Connection, Notice, TransportError, send_welcome};
@@ -33,15 +36,19 @@ pub use network::{Listen, Reach, choose_address};
 pub use pairing::pair;
 pub use pattern::Pattern;
 pub use platform::{hardware_encoder, local_network, screen_capture};
+pub use quality::{hz_help, is_valid_hz, is_valid_mbps, mbps_help};
 
+const STOPPED: &str = "el host dejó de compartir";
 const MAX_REFRESH_MHZ: u32 = 60_000;
 /// Letras de un motivo de cierre. El protocolo admite 256 bytes.
 const MAX_REASON_CHARS: usize = 120;
 
 /// Cuadros sin confirmar que admite la red antes de omitir.
 pub const DEFAULT_IN_FLIGHT: usize = 6;
+/// Lo que se tarda como mucho en atender una orden sin receptor conectado.
+const ORDER_INTERVAL: Duration = Duration::from_millis(100);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     /// Tipo de imagen para el que se ajusta el códec.
     pub content: Content,
@@ -51,6 +58,14 @@ pub struct Options {
     pub max_in_flight: usize,
     /// Muestra los mensajes internos del códec.
     pub diagnostics: bool,
+    /// Sin valor, los elige el códec según el tamaño.
+    pub mbps: Option<u32>,
+    /// Sin valor, la del receptor.
+    pub hz: Option<u32>,
+    /// Adónde van los mensajes.
+    pub reporter: Reporter,
+    /// Órdenes de quien controla el programa.
+    pub controls: Controls,
     pub codec: Codec,
     /// Cómo se crea el codificador por GPU. Las pruebas ponen aquí uno falso.
     pub hardware: HardwareFactory,
@@ -63,6 +78,10 @@ impl Default for Options {
             max_frames: None,
             max_in_flight: DEFAULT_IN_FLIGHT,
             diagnostics: false,
+            mbps: None,
+            hz: None,
+            reporter: Reporter::default(),
+            controls: Controls::default(),
             codec: Codec::default(),
             hardware: hardware_encoder,
         }
@@ -89,18 +108,22 @@ pub struct Summary {
     pub source_ended: bool,
 }
 
-/// Atiende a los equipos emparejados, de uno en uno, hasta que termine la fuente.
+/// Atiende a los equipos emparejados, de uno en uno, hasta que termine la fuente o
+/// pidan parar.
 pub fn serve(
     listener: &TcpListener,
     store: &Store,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<(), TransportError> {
-    let desk = Desk::open(listener, store)?;
-    loop {
-        match serve_next(&desk, store, source, options) {
+    // La calidad que se cambie en una sesión vale para las siguientes.
+    let mut options = options.clone();
+    let reporter = options.reporter.clone();
+    let desk = Desk::open(listener, store, &reporter)?;
+    while let Some(visitor) = next_visitor(&desk, &mut options) {
+        match serve_visitor(&desk, visitor, store, source, &mut options) {
             Ok(summary) => {
-                println!(
+                reporter.console(&format!(
                     "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
                     summary.reason,
                     summary.frames,
@@ -111,14 +134,43 @@ pub fn serve(
                     summary.encoder,
                     summary.weights,
                     summary.stages
-                );
+                ));
+                reporter.event(Event::Disconnected {
+                    motivo: summary.reason.clone(),
+                });
                 if summary.source_ended {
                     return Err(TransportError::Internal(summary.reason));
                 }
             }
-            Err(error) => eprintln!("Sesión interrumpida: {error}"),
+            Err(error) => {
+                if !reporter.is_control() {
+                    reporter.warn(&format!("Sesión interrumpida: {error}"));
+                }
+                reporter.event(Event::Disconnected {
+                    motivo: error.to_string(),
+                });
+            }
         }
     }
+    Ok(())
+}
+
+/// Espera al siguiente receptor atendiendo las órdenes. `None` si piden parar.
+fn next_visitor(desk: &Desk, options: &mut Options) -> Option<Visitor> {
+    while !options.controls.is_stopped() {
+        if let Some(change) = options.controls.take_quality() {
+            let rejected = quality::apply(options, change);
+            options.reporter.event(Event::Quality {
+                mbps: options.mbps,
+                hz: options.hz,
+                sin_aplicar: rejected,
+            });
+        }
+        if let Some(visitor) = desk.next(ORDER_INTERVAL) {
+            return Some(visitor);
+        }
+    }
+    None
 }
 
 /// Atiende a un solo receptor.
@@ -128,16 +180,21 @@ pub fn serve_one(
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
-    serve_next(&Desk::open(listener, store)?, store, source, options)
+    let mut options = options.clone();
+    let desk = Desk::open(listener, store, &options.reporter)?;
+    let Some(visitor) = next_visitor(&desk, &mut options) else {
+        return Err(TransportError::Internal(STOPPED.into()));
+    };
+    serve_visitor(&desk, visitor, store, source, &mut options)
 }
 
-fn serve_next(
+fn serve_visitor(
     desk: &Desk,
+    visitor: Visitor,
     store: &Store,
     source: &mut dyn FrameSource,
-    options: &Options,
+    options: &mut Options,
 ) -> Result<Summary, TransportError> {
-    let visitor = desk.next();
     let id = visitor.id;
     let result = serve_session(visitor, store, source, options);
     // Sin receptor no se conserva ninguna imagen de la pantalla.
@@ -150,19 +207,20 @@ fn serve_session(
     visitor: Visitor,
     store: &Store,
     source: &mut dyn FrameSource,
-    options: &Options,
+    options: &mut Options,
 ) -> Result<Summary, TransportError> {
     let mut transport = visitor.transport;
     let mut prepared = Prepared {
         image: None,
         unavailable: false,
     };
+    let limit_mhz = visitor.hello.mode.refresh_mhz.min(MAX_REFRESH_MHZ);
     // El host decide la resolución y respeta la frecuencia del receptor.
     let mode = match prepare(source)
         .map_err(|error| short(&error))
         .and_then(|ready| {
             prepared = ready;
-            choose_mode(source.size(), visitor.hello.mode.refresh_mhz)
+            choose_mode(source.size(), refresh_mhz(limit_mhz, options.hz))
         }) {
         Ok(mode) => mode,
         Err(reason) => {
@@ -171,11 +229,18 @@ fn serve_session(
         }
     };
     send_welcome(&mut transport, mode)?;
-    println!(
+    options.reporter.console(&format!(
         "Compartiendo con {:?}: {}x{} a {} mHz",
         visitor.name, mode.width, mode.height, mode.refresh_mhz
-    );
-    let mut stream = Stream::new(source, &prepared, mode, options)
+    ));
+    options.reporter.event(Event::Connected {
+        nombre: visitor.name.clone(),
+        ancho: mode.width.into(),
+        alto: mode.height.into(),
+        hz: mode.refresh_mhz / 1000,
+    });
+    let max_frames = options.max_frames;
+    let mut stream = Stream::new(source, &prepared, mode, limit_mhz, options)
         .map_err(|error| TransportError::Internal(error.to_string()))?;
     let peer = transport.peer();
     let mut connection = Connection::start(Box::new(transport), |message| match message {
@@ -193,7 +258,7 @@ fn serve_session(
         },
     };
     let mut source_ended = false;
-    let reason = match stream.run(&mut connection, options.max_frames, &guard) {
+    let reason = match stream.run(&mut connection, max_frames, &guard) {
         Ok(End::Peer(reason)) => reason,
         Ok(End::Replaced) => "el mismo equipo abrió otra conexión".into(),
         Ok(End::Forgotten) => {
@@ -201,6 +266,11 @@ fn serve_session(
             // Si ya no responde, el resultado es el mismo: deja de ver la pantalla.
             let _ = connection.finish(reason);
             reason.into()
+        }
+        Ok(End::Stopped) => {
+            // Si ya no responde, el resultado es el mismo: deja de ver la pantalla.
+            let _ = connection.finish(STOPPED);
+            STOPPED.into()
         }
         Ok(End::Limit) => {
             connection.finish("fin de la transmisión")?;
@@ -239,8 +309,13 @@ fn choose_mode(size: (usize, usize), refresh_mhz: u32) -> Result<DisplayMode, St
     Ok(DisplayMode {
         width: side(size.0)?,
         height: side(size.1)?,
-        refresh_mhz: refresh_mhz.min(MAX_REFRESH_MHZ),
+        refresh_mhz,
     })
+}
+
+/// La pedida, sin pasar de lo que admite el receptor.
+fn refresh_mhz(limit_mhz: u32, hz: Option<u32>) -> u32 {
+    hz.map_or(limit_mhz, |hz| limit_mhz.min(hz.saturating_mul(1000)))
 }
 
 /// Pone al día la fuente, que pudo cambiar desde la última sesión.

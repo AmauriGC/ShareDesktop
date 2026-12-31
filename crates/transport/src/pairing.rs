@@ -22,6 +22,8 @@ pub enum PairingError {
     WrongCode,
     /// El código caducó, ya se usó o se acabaron los intentos.
     Expired,
+    /// Quien controla el programa pidió parar.
+    Cancelled,
     Transport(TransportError),
     Security(SecurityError),
 }
@@ -35,6 +37,7 @@ impl fmt::Display for PairingError {
                  alguien interfiriendo en la red"
             ),
             Self::Expired => write!(f, "el código ya no es válido; pide otro en el host"),
+            Self::Cancelled => write!(f, "se canceló el emparejamiento"),
             Self::Transport(error) => error.fmt(f),
             Self::Security(error) => error.fmt(f),
         }

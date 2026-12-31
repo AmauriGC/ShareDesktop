@@ -21,6 +21,7 @@ fn share_through(network: Network, test: &str, seconds: u64) -> Summary {
     });
     let options = ReceiverOptions {
         duration: Some(Duration::from_secs(seconds)),
+        ..ReceiverOptions::default()
     };
     let received = run(proxy, &store, &options).unwrap();
     let counters = received.counters;

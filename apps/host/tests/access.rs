@@ -48,6 +48,7 @@ fn start_host(store: &Store) -> SocketAddr {
 fn short() -> ReceiverOptions {
     ReceiverOptions {
         duration: Some(Duration::from_millis(300)),
+        ..ReceiverOptions::default()
     }
 }
 
@@ -188,9 +189,15 @@ fn emparejar_y_conectarse_sin_volver_a_pedir_el_codigo() {
     let hosting = {
         let host = host.clone();
         thread::spawn(move || {
-            let name = wait_for_receiver(&listener, &host, "el host", |code| {
-                sender.send(code.clone()).unwrap();
-            });
+            let name = wait_for_receiver(
+                &listener,
+                &host,
+                "el host",
+                &HostOptions::default(),
+                |code| {
+                    sender.send(code.clone()).unwrap();
+                },
+            );
             let mut pattern = Pattern::new(320, 180).unwrap();
             let summary = serve_one(&listener, &host, &mut pattern, &HostOptions::default());
             (name, summary)
@@ -235,9 +242,15 @@ fn tres_fallos_terminan_el_emparejamiento() {
     let waiting = {
         let host = host.clone();
         thread::spawn(move || {
-            wait_for_receiver(&listener, &host, "el host", |code| {
-                sender.send(code.clone()).unwrap();
-            })
+            wait_for_receiver(
+                &listener,
+                &host,
+                "el host",
+                &HostOptions::default(),
+                |code| {
+                    sender.send(code.clone()).unwrap();
+                },
+            )
         })
     };
     let code = codes.recv().unwrap();

@@ -1,0 +1,41 @@
+# Archivo escrito por la versión 1. No se modifica: comprueba que siempre se pueda abrir.
+version = 1
+
+[imagen]
+calidad = "personalizada"
+mbps = 35
+frecuencia = 30
+resolucion = "1280x720"
+
+[ventana]
+pantalla_completa = true
+
+[tema]
+base = "bosque"
+
+[tema.color]
+principal = "#f2cd8c"
+
+[tema.fondo]
+tipo = "paisaje"
+transparencia = 20
+desenfoque = 8
+
+[tema.texto]
+letra = "Atkinson Hyperlegible"
+tamano = 18
+
+[tema.forma]
+espaciado = 22
+esquinas = 4
+menu = "al pasar"
+lado = "derecha"
+
+[tema.movimiento]
+animaciones = "vivas"
+
+[funciones]
+audio = true
+
+[equipos.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]
+calidad = "rapida"
