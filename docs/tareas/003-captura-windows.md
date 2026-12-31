@@ -1,6 +1,6 @@
 # 003 - Captura de la pantalla en Windows
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/captura-windows`
 - Depende de: 002 terminada
 
@@ -54,7 +54,7 @@ Anotar p50 y p99 por etapa (capturar, convertir, codificar, transportar, decodif
 - [x] Cambiar la resolución termina la sesión con un mensaje claro.
 - [x] Los tres casos medidos y anotados, con la recomendación sobre la GPU.
 - [x] Pruebas automáticas de la conversión de color, el recorte y la repetición de la última imagen, sin pantalla real.
-- [ ] El patrón sigue funcionando y el proyecto compila en Linux.
+- [x] El patrón sigue funcionando y el proyecto compila en Linux.
 - [x] fmt, clippy y test sin errores.
 - [x] El usuario vio su escritorio en la ventana y confirmó que se ve bien.
 
@@ -170,19 +170,14 @@ La revisión aceptó la recomendación, y la captura usa ya el modo pantalla con
 - En contra: el texto quieto o lento pierde unos 3 dB y el host usa más CPU con texto.
 - Las pruebas del códec se ejecutan con los dos modos, y las del host con fuente falsa, con el modo pantalla.
 - El modo pantalla activa por su cuenta la detección de cambio de escena: si cambia casi toda la imagen, inserta un cuadro clave. Dos pruebas suponían lo contrario y se ajustaron.
-- Falta que el usuario mire el texto quieto y en movimiento antes de integrar.
+- El usuario miró el texto con este modo antes de integrar y confirmó que se ve bien.
+- CI en Windows y Linux: [ejecución en verde](https://github.com/AmauriGC/ShareDesktop/actions/runs/52917891044).
 
 ### Recomendación sobre la GPU
 
 **Puede esperar a después de la 004.** El modo pantalla con 4 hilos llega a 60 por segundo en los casos medidos; con el modo cámara y 1 hilo, la animación perdía entre el 14 y el 22 % de los cuadros. La GPU seguirá siendo útil por consumo y para varias pantallas a la vez.
 
 ### Pendientes, dudas e ideas
-
-Casilla vacía y por qué:
-
-- Compilar en Linux: lo comprobará el CI. El patrón sí pasa sus pruebas en Windows.
-
-Otros:
 
 - El usuario probó un video real y salió bien, pero no hay cifras de esa prueba.
 - Con `F11`, algunos navegadores podrían dejar de actualizar la página que queda totalmente tapada. No se comprobó.
