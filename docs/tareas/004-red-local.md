@@ -1,6 +1,6 @@
 # 004 - Red local con cifrado y emparejamiento
 
-- Estado: en revisión
+- Estado: en curso
 - Rama: `feat/red-local`
 - Depende de: 003 terminada
 
@@ -66,7 +66,7 @@ Red del usuario: **las dos laptops en el mismo Wi-Fi**. Cada cuadro cruza el air
 
 ## Criterios de aceptación
 
-- [ ] El escritorio de Windows se ve en la ventana de la laptop Ubuntu.
+- [x] El escritorio de Windows se ve en la ventana de la laptop Ubuntu.
 - [x] Emparejar con código funciona, y después se conecta sin pedirlo otra vez.
 - [x] Un código equivocado, vencido o usado se rechaza; al tercer fallo se anula.
 - [x] Pruebas: un intermediario con otra identidad no logra emparejarse ni conectarse.
@@ -74,14 +74,14 @@ Red del usuario: **las dos laptops en el mismo Wi-Fi**. Cada cuadro cruza el air
 - [x] Sin `--red`, el host no es accesible desde otro equipo.
 - [x] Capacidades desconocidas se ignoran; hay una prueba.
 - [ ] Con una red lenta simulada, el retraso se mantiene acotado y no crece.
-- [ ] Desconectar el Wi-Fi termina la sesión con un mensaje claro en ambos lados.
+- [x] Desconectar el Wi-Fi termina la sesión con un mensaje claro en ambos lados.
 - [ ] Mediciones entre los dos equipos anotadas.
 - [ ] fmt, clippy y test sin errores en Windows y Linux.
-- [ ] El usuario lo probó entre sus dos laptops.
+- [x] El usuario lo probó entre sus dos laptops.
 
 ## Informe
 
-Parte A: identidad, TLS, emparejamiento, `--red`, protocolo 3 y límites. La parte B (límite de cuadros en vuelo, red lenta simulada y mediciones entre las dos laptops) sigue pendiente.
+Parte A, aprobada: identidad, TLS, emparejamiento, `--red`, protocolo 3 y límites. La parte B (límite de cuadros en vuelo, red lenta simulada y mediciones entre las dos laptops) sigue pendiente.
 
 ### Qué se hizo
 
@@ -131,11 +131,24 @@ Retraso total medido por el host, 1920x1200 en `127.0.0.1`, versión final:
 
 Son muestras cortas y no se comparan con las de la 003, que medían otro contenido y hasta otro punto. El coste del cifrado se mide en la parte B.
 
+### Prueba del usuario entre las dos laptops
+
+Windows como host y Ubuntu (GNOME, Wayland) como receptor, por Wi-Fi de 5 GHz, a 1920x1200. Funcionaron el emparejamiento, ver el escritorio, reconectar sin código y el corte de red, que avisó en los dos lados. El usuario lo ve fluido.
+
+En 166 s de uso mixto: 5124 cuadros, 0 saltos, 0 errores y 1,3 Mbps de media.
+
+| Retraso | p50 | p99 | Máximo |
+|---|---|---|---|
+| Total, con el viaje de vuelta | 34,8 ms | 95,7 ms | 208,0 ms |
+| Codificar, en Windows | 9,4 ms | 22,0 ms | 96,0 ms |
+| En el receptor, en Ubuntu | 8,9 ms | 16,7 ms | 31,1 ms |
+
+La mediana cumple el objetivo de menos de 80 ms por Wi-Fi; el p99 no, y es el trabajo de la parte B. Se omitieron 532 cuadros. El detalle está en `004-respuesta.md`.
+
 ### Pendientes, dudas e ideas
 
-- **Sin comprobar todavía**: `--red` y el cortafuegos, ver Windows desde Ubuntu y desconectar el Wi-Fi de verdad. Los prueba el usuario.
-- **Las pruebas no se han ejecutado en Linux**: el CI solo corre con un PR o en `main`. Por eso esa casilla sigue vacía. Se pueden ejecutar en la laptop Ubuntu con `cargo test --locked`.
+- **Pruebas en Linux**: lo que el usuario pegó de `cargo test --locked` en Ubuntu no muestra fallos, pero está cortado. El resultado completo lo da el CI; la casilla se marca cuando termine.
+- **Mediciones entre los dos equipos**: las de arriba son de uso normal. Faltan los 60 s con texto y con animación, y la CPU de cada equipo. Van en la parte B.
 - Con mala red, el retraso puede crecer hasta tener la parte B.
-- Olvidar un equipo no corta una sesión que ya esté abierta; el programa lo avisa.
-- **Duda para el planificador**: ¿cambiar `ring` por `aws-lc-rs`? Daría intercambio de claves poscuántico y quitaría el aviso, a cambio de una dependencia mayor.
-- Idea: `workflow_dispatch` en el CI, para probar una rama en Linux antes de abrir el PR.
+- Olvidar un equipo no corta una sesión que ya esté abierta; el programa lo avisa. Decidido: en la parte B se cortará en pocos segundos.
+- Decidido: cambiar `ring` por `aws-lc-rs` y agregar `workflow_dispatch` al CI, en un PR propio después de integrar la parte A.
