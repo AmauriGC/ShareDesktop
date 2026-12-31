@@ -1,6 +1,6 @@
 # 005c - Interfaz gráfica
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/interfaz`
 - Depende de: 005b. Si todavía no está integrada, la rama sale de `feat/nucleo-app` y el PR apunta a ella
 
@@ -67,7 +67,7 @@ Instaladores, bandeja, inicio con el sistema, búsqueda automática de equipos y
 - [x] El texto reducido en la ventana de video se ve suavizado, con su coste medido.
 - [x] Se puede usar entera con teclado.
 - [x] Compila en Windows y en el CI de Linux; fmt, clippy y test sin errores.
-- [ ] El usuario la vio y le gusta.
+- [x] El usuario la vio y le gusta.
 - [ ] El usuario la usó entre sus dos laptops.
 
 ## Informe
@@ -173,8 +173,14 @@ A tamaño real no se toca la imagen.
 
 No se usó `--red`, no se instaló nada en el equipo ni se capturó el escritorio.
 
+### Prueba del usuario
+
+- Probó la aplicación en Windows y le gusta.
+- Conectó Windows con Ubuntu y se ve bien.
+- **Sin probar**: la aplicación con ventana en Ubuntu. Queda para la 006, y por eso la última casilla sigue vacía.
+
 ### Dudas y sugerencias
 
-- **Sin comprobar**: compartir una pantalla real desde la interfaz, "Mi red" entre dos equipos y la ventana en Linux, que en el CI solo se compila.
+- **Sin comprobar por el implementador**: compartir una pantalla real desde la interfaz, "Mi red" entre dos equipos y la ventana en Linux, que en el CI solo se compila. Lo que probó el usuario está arriba.
 - En Linux compartir el escritorio todavía no existe: solo se ofrece la imagen de prueba.
 - Los instaladores deberán incluir los tres programas y los avisos de las letras, que están en `apps/desktop/ui/letras`.

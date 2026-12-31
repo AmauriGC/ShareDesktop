@@ -35,3 +35,9 @@ La medida de la imagen y su contraste se calculan en la página y no en Rust: es
 - [ ] Mover la transparencia o el color va fluido con una imagen de fondo.
 - [ ] A 520 píxeles de ancho no hay desplazamiento horizontal.
 - [ ] El usuario lo vio y le gusta.
+
+## Ronda 2: aprobada para integrar
+
+El usuario la vio, la probó y le gusta. Los cambios de Rust de la ronda 1 se revisaron leyendo el código y están bien; el CI pasa en los dos sistemas. Integrar el PR 10 con squash.
+
+Lo que quede sin comprobar entre las dos laptops se prueba con los instaladores de la 006 y no impide integrar.
