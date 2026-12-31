@@ -25,7 +25,8 @@ Solo el host necesita un controlador de pantalla. El receptor es una aplicación
 | Equipo | Papel | Datos conocidos |
 |---|---|---|
 | Laptop Windows 11 | Host principal y desarrollo | Intel(R) Graphics integrada, controlador 32.0.101.8132 |
-| Laptop Ubuntu / Arch | Receptor y desarrollo; host en la fase 4 | GNOME y Wayfire, por confirmar. GPU por confirmar |
+| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host en la fase 4 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
+| Equipo con Arch | Receptor y desarrollo; host en la fase 4 | Wayfire y GPU, por confirmar |
 | Teléfono 1 | Receptor | Android 13 |
 | Teléfono 2 | Receptor | Android 16 |
 
@@ -78,7 +79,7 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 
 ### 5. Transporte: TCP primero, QUIC si la medición lo justifica
 
-`adb reverse` solo transporta TCP. Se usa TCP con `TCP_NODELAY` en ambos casos y se conserva solo el cuadro más reciente. Si las pérdidas en Wi-Fi causan tirones, se agrega QUIC detrás del trait `Transport`.
+`adb reverse` solo transporta TCP. Se usa TCP con `TCP_NODELAY` en ambos casos. Si hay retraso, los cuadros se descartan antes de codificarlos: en H.264 no se puede tirar uno ya codificado sin dañar los siguientes. Si se pierde uno codificado, el receptor ignora los demás hasta el próximo cuadro clave y envía `RequestKeyframe`. Si las pérdidas en Wi-Fi causan tirones, se agrega QUIC detrás del trait `Transport`.
 
 En la red local: TLS y emparejamiento con código.
 
@@ -122,5 +123,5 @@ Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y 
 ## Pendiente de decidir
 
 - Licencia del proyecto.
-- GPU y entorno de escritorio de los equipos Linux.
+- GPU y entorno de escritorio del equipo con Arch.
 - Modelos de los teléfonos.
