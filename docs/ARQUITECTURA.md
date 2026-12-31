@@ -20,6 +20,17 @@ monitor virtual -> captura -> codificador  ==>  decodificador -> pantalla comple
 
 Solo el host necesita un controlador de pantalla. El receptor es una aplicación normal.
 
+## Equipos
+
+| Equipo | Papel | Datos conocidos |
+|---|---|---|
+| Laptop Windows 11 | Host principal y desarrollo | Intel(R) Graphics integrada, controlador 32.0.101.8132 |
+| Laptop Ubuntu / Arch | Receptor y desarrollo; host en la fase 4 | GNOME y Wayfire, por confirmar. GPU por confirmar |
+| Teléfono 1 | Receptor | Android 13 |
+| Teléfono 2 | Receptor | Android 16 |
+
+La GPU integrada comparte memoria con el sistema y atenderá todas las pantallas a la vez. Se mide primero con un receptor y después se agregan más.
+
 ## Conexiones
 
 | Medio | Uso | Decisión |
@@ -51,6 +62,7 @@ El resto del sistema usa el trait `VirtualDisplay`, así que cambiar de controla
 | Entorno | Vía |
 |---|---|
 | GNOME y KDE en Wayland | Portal ScreenCast, fuente `VIRTUAL`, vía PipeWire |
+| Wayfire (wlroots) | Salida `headless` y captura con `wlr-screencopy`. Falta comprobar cómo crear la salida en ejecución |
 | Hyprland | Salida `headless` |
 | X11 u otros | EVDI (módulo de kernel) |
 
@@ -60,6 +72,7 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 
 - Sin cuadros B, con ajustes de baja latencia y cuadros clave a petición.
 - PC: FFmpeg como primera implementación, detrás de los traits `Encoder` y `Decoder`.
+- Host Windows: Intel Quick Sync (`h264_qsv`) con `async_depth=1` y sin cuadros B. Comparar su latencia con `libx264` en modo `ultrafast` y `zerolatency` antes de fijarlo.
 - Android: `MediaCodec`, con modo de baja latencia desde Android 11 cuando el equipo lo admite.
 - HEVC y AV1 se evalúan después de medir.
 
@@ -94,7 +107,7 @@ drivers/
 | 1 | Protocolo y receptor con video de prueba en `127.0.0.1` | Se ve un patrón a 60 fps y se mide la latencia |
 | 2 | Host Windows a laptop Windows/Linux por red | Se arrastra una ventana a la otra laptop, con TLS y emparejamiento |
 | 3 | Android por USB-C | Los dos teléfonos funcionan a la vez como monitores |
-| 4 | Linux como host | GNOME, KDE y Hyprland verificados |
+| 4 | Linux como host | GNOME y Wayfire verificados |
 | 5 | Controlador IddCx propio | Sustituye al externo sin cambiar el host |
 
 Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y menos de 80 ms por Wi-Fi.
@@ -109,4 +122,5 @@ Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y 
 ## Pendiente de decidir
 
 - Licencia del proyecto.
-- Modelos de GPU, versiones de Android y entorno de escritorio de cada equipo.
+- GPU y entorno de escritorio de los equipos Linux.
+- Modelos de los teléfonos.
