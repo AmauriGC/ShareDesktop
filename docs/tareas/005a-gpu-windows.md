@@ -45,7 +45,7 @@ Mismos cuadros para los dos, a 1920x1200, con texto a varias velocidades y anima
 - [x] Un fallo de la GPU, al empezar o a mitad, pasa a OpenH264 sin cortar la sesión.
 - [x] Cuadro clave a petición y negro por bloqueo siguen funcionando.
 - [x] Efecto de espaciar los cuadros clave, medido con `red_simulada`.
-- [ ] fmt, clippy y test sin errores; compila en Linux.
+- [x] fmt, clippy y test sin errores; compila en Linux.
 - [ ] El usuario confirmó que se ve bien en la otra laptop.
 
 ## Informe
@@ -102,7 +102,7 @@ Mismos cuadros para los dos, a 1920x1200, con texto a varias velocidades y anima
 | Comprobación | Resultado |
 |---|---|
 | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` | Sin errores en Windows |
-| Linux | Lo comprueba el CI del PR |
+| CI | Pasa en Ubuntu y Windows |
 | Sesión completa por TLS en `127.0.0.1` con la GPU real | 0 saltos y 0 errores de decodificación |
 | GPU falsa que falla en el cuadro 20 | 0 saltos, 0 errores y un solo cuadro clave más |
 | `red_simulada 6 6 gpu` | Red buena: total p50 22 ms, p99 61 ms (la muestra incluye el arranque) |
