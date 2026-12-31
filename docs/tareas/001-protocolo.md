@@ -1,6 +1,6 @@
 # 001 - Protocolo y conexión local
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/protocolo-base`
 - Depende de: 000 terminada
 
@@ -103,11 +103,11 @@ En Windows 11 con Rust 1.101.0 (MSVC):
 - La latencia va desde que se genera el cuadro hasta que se recibe entero, dentro del mismo equipo. No incluye captura, códec, red ni pantalla.
 - Cierre de golpe, matando cada proceso: el otro muestra "el otro equipo cerró la conexión sin despedirse". El host sigue y atiende al siguiente receptor.
 - `netstat` muestra el host solo en `127.0.0.1:7420`.
+- CI en Windows y Linux: [ejecución en verde](https://github.com/AmauriGC/ShareDesktop/actions/runs/52905615591).
 
 ### Pendientes, dudas e ideas
 
 - **Límite conocido**: TCP y el sistema guardan datos antes de que `send` se bloquee. Con una red lenta se acumularía retraso sin que el host lo note, aunque omita cuadros antes de generarlos. En `127.0.0.1` no afecta. Se resolverá en la fase 2, limitando los cuadros enviados sin confirmar.
-- No se ha probado en Linux: lo comprobará el CI después del push.
 - El host atiende los avisos una vez por cuadro, así que un `Pong` puede tardar hasta 17 ms a 60 Hz. Habrá que tenerlo en cuenta al usar `Ping` y `Pong` para comparar relojes.
 - Ctrl+C cuenta como cierre brusco, como se acordó.
 
