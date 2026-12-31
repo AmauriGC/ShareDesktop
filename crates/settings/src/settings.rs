@@ -12,9 +12,11 @@ pub const VERSION: u32 = 1;
 /// Letras de una huella completa.
 const FINGERPRINT_CHARS: usize = 64;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub image: ImageSettings,
+    /// Comprime con la GPU si funciona. Apagada, siempre con el procesador.
+    pub gpu: bool,
     /// El video ocupa toda la pantalla al conectar.
     pub fullscreen: bool,
     pub theme: Theme,
@@ -22,6 +24,19 @@ pub struct Settings {
     pub features: BTreeMap<String, bool>,
     /// Cambios propios de cada equipo, por su huella.
     pub peers: BTreeMap<String, ImageOverrides>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            image: ImageSettings::default(),
+            gpu: true,
+            fullscreen: false,
+            theme: Theme::default(),
+            features: BTreeMap::new(),
+            peers: BTreeMap::new(),
+        }
+    }
 }
 
 impl Settings {
@@ -40,7 +55,9 @@ impl Settings {
 
     pub(crate) fn read(table: &Table, problems: &mut Vec<String>) -> Self {
         let mut from = Reader::new(table, problems);
-        let image = ImageSettings::default().with(&ImageOverrides::read(from.section("imagen")));
+        let mut section = from.section("imagen");
+        let gpu = section.flag("gpu").unwrap_or(true);
+        let image = ImageSettings::default().with(&ImageOverrides::read(section));
         let fullscreen = from
             .section("ventana")
             .flag("pantalla_completa")
@@ -66,6 +83,7 @@ impl Settings {
         }
         Self {
             image,
+            gpu,
             fullscreen,
             theme,
             features,
@@ -77,7 +95,8 @@ impl Settings {
     pub(crate) fn write(&self, table: &mut Table) {
         put(table, "version", Some(VERSION));
         update(table, "imagen", |table| {
-            ImageOverrides::from(self.image).write(table)
+            ImageOverrides::from(self.image).write(table);
+            put(table, "gpu", Some(self.gpu));
         });
         update(table, "ventana", |table| {
             put(table, "pantalla_completa", Some(self.fullscreen));

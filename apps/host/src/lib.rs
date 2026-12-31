@@ -235,6 +235,7 @@ fn serve_session(
     ));
     options.reporter.event(Event::Connected {
         nombre: visitor.name.clone(),
+        huella: transport.peer().to_hex(),
         ancho: mode.width.into(),
         alto: mode.height.into(),
         hz: mode.refresh_mhz / 1000,

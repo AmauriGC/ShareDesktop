@@ -22,6 +22,7 @@ use sharedesktop_security::Store;
 use sharedesktop_transport::{DEFAULT_PORT, TransportError};
 
 pub use connect::pair;
+pub use scale::Scaler;
 pub use stats::{Counters, Stage, StageTimes, Summary};
 pub use window::run_windowed;
 

@@ -10,10 +10,10 @@ use crate::{
 /// Un tema es texto corto. Más que esto no es un tema.
 pub const MAX_THEME_BYTES: usize = 16 * 1024;
 const THEME_VERSION: u32 = 1;
-/// Más transparencia haría ilegible el texto.
-const MAX_TRANSPARENCY: u32 = 40;
+/// La mayor que se puede pedir. Al dibujar se baja si el texto deja de leerse.
+pub const MAX_TRANSPARENCY: u32 = 70;
 /// La que se pone al elegir un fondo con dibujo, para que se vea.
-const PICTURE_TRANSPARENCY: u32 = 15;
+const PICTURE_TRANSPARENCY: u32 = 45;
 const MAX_BLUR: u32 = 30;
 const MAX_RADIUS: u32 = 22;
 const MIN_SIZE: u32 = 14;
@@ -63,6 +63,14 @@ choices!(Background {
     Landscape = "paisaje",
     Photo = "foto",
 });
+choices!(
+    /// De dónde salen los colores de los paneles cuando el fondo es una imagen.
+    Tone {
+        #[default]
+        Picture = "imagen",
+        Theme = "tema",
+    }
+);
 choices!(Font {
     #[default]
     Figtree = "Figtree",
@@ -199,6 +207,7 @@ pub struct Theme {
     pub accent: Option<Color>,
     pub background: Option<Background>,
     pub background_color: Option<Color>,
+    pub tone: Option<Tone>,
     pub transparency: Option<u32>,
     pub blur: Option<u32>,
     pub font: Option<Font>,
@@ -221,6 +230,8 @@ pub struct Look {
     pub accent_is_distinguishable: bool,
     pub accent_contrast: f64,
     pub background: Background,
+    #[serde(rename = "tono")]
+    pub tone: Tone,
     pub transparency: u32,
     pub blur: u32,
     pub font: Font,
@@ -254,6 +265,7 @@ impl Theme {
             accent_is_distinguishable: is_distinguishable(colors.accent, colors.surface),
             accent_contrast: crate::contrast(colors.accent, colors.surface),
             background,
+            tone: self.tone.unwrap_or_default(),
             transparency,
             blur: self.blur.unwrap_or(14),
             font: self.font.unwrap_or_default(),
@@ -347,6 +359,7 @@ impl Theme {
         let mut section = from.section("fondo");
         let background = section.text("tipo", Background::parse);
         let background_color = section.text("color", color);
+        let tone = section.text("tono", Tone::parse);
         let transparency = section.number("transparencia", |value| value <= MAX_TRANSPARENCY);
         let blur = section.number("desenfoque", |value| value <= MAX_BLUR);
         let mut section = from.section("texto");
@@ -367,6 +380,7 @@ impl Theme {
             accent,
             background,
             background_color,
+            tone,
             transparency,
             blur,
             font,
@@ -389,6 +403,7 @@ impl Theme {
         update(table, "fondo", |table| {
             put(table, "tipo", self.background.map(Background::id));
             put(table, "color", color(self.background_color));
+            put(table, "tono", self.tone.map(Tone::id));
             put(table, "transparencia", self.transparency);
             put(table, "desenfoque", self.blur);
         });
@@ -412,6 +427,7 @@ const KEYS: &[&str] = &[
     "color.principal",
     "fondo.tipo",
     "fondo.color",
+    "fondo.tono",
     "fondo.transparencia",
     "fondo.desenfoque",
     "texto.letra",
@@ -477,6 +493,9 @@ mod tests {
             (look.size, look.font, look.motion),
             (16, Font::Figtree, Motion::Soft)
         );
+        // Uno con imagen, de cuando los paneles eran siempre los del tema.
+        let old = Theme::import("version = 1\nbase = 'claro'\n[fondo]\ntipo = 'foto'").unwrap();
+        assert_eq!((old.tone, old.look().tone), (None, Tone::Picture));
         // Y uno con una opción que aquí no existe se abre igual.
         let newer = "version = 1\nbase = 'mono'\n[forma]\nsombra = 3\nesquinas = 4\n[otra]\nx = 1";
         assert_eq!(Theme::import(newer).unwrap().radius, Some(4));
@@ -500,8 +519,21 @@ mod tests {
         theme.set("fondo.tipo", Some("paisaje".into())).unwrap();
         theme.set("fondo.color", Some("#ff0000".into())).unwrap();
         let look = theme.look();
-        assert_eq!(look.transparency, 15);
+        assert_eq!(look.transparency, 45);
         assert_eq!(look.colors.background, Base::Mono.palette().background);
+    }
+
+    #[test]
+    fn el_tono_se_exporta_y_vuelve_igual() {
+        let mut theme = Theme::default();
+        theme.set("fondo.tono", Some("tema".into())).unwrap();
+        assert!(theme.set("fondo.tono", Some("otro".into())).is_err());
+        let text = theme.export().unwrap();
+        assert!(text.contains("tono = \"tema\""), "{text}");
+        let read = Theme::import(&text).unwrap();
+        assert_eq!((read, read.look().tone), (theme, Tone::Theme));
+        theme.set("fondo.tono", None).unwrap();
+        assert_eq!(theme, Theme::default());
     }
 
     #[test]
@@ -522,6 +554,9 @@ mod tests {
             "version = 1\nbase = 'mono'\ncolor = 3",
             "version = 1\nbase = 'mono'\n[color]\nprincipal = 'red; background: url(http://x)'",
             "version = 1\nbase = 'mono'\n[fondo]\ntipo = 'C:\\foto.png'",
+            "version = 1\nbase = 'mono'\n[fondo]\ntono = '<b>x</b>'",
+            "version = 1\nbase = 'mono'\n[fondo]\ntono = true",
+            "version = 1\nbase = 'mono'\n[fondo]\ntransparencia = 75",
             "version = 1\nbase = 'mono'\n[fondo]\ntransparencia = 100",
             "version = 1\nbase = 'mono'\n[texto]\nletra = '<b>x</b>'",
             "version = 1\nbase = 'mono'\n[texto]\ntamano = -5",

@@ -26,7 +26,7 @@ impl Fingerprint {
         &self.0
     }
 
-    pub(crate) fn to_hex(self) -> String {
+    pub fn to_hex(self) -> String {
         self.0.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 

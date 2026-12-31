@@ -31,6 +31,23 @@ pub enum Stage {
     },
 }
 
+/// Dónde se muestra una función.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Section {
+    #[serde(rename = "inicio")]
+    Home,
+    #[serde(rename = "pantallas")]
+    Screens,
+    #[serde(rename = "imagen")]
+    Image,
+    #[serde(rename = "ajustes")]
+    Settings,
+    /// Funciones en prueba, dentro de Ajustes.
+    #[serde(rename = "pruebas")]
+    Labs,
+}
+
 /// Una función de la aplicación. Cada una se puede apagar sin afectar a las demás.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Feature {
@@ -43,6 +60,8 @@ pub struct Feature {
     pub stage: Stage,
     #[serde(rename = "sistemas")]
     pub systems: &'static [System],
+    #[serde(rename = "seccion")]
+    pub section: Section,
 }
 
 const ALL: &[System] = &[System::Windows, System::Linux];
@@ -59,10 +78,12 @@ const fn normal(
         note,
         stage: Stage::Normal,
         systems,
+        section: Section::Home,
     }
 }
 
 const fn pending(
+    section: Section,
     id: &'static str,
     name: &'static str,
     note: &'static str,
@@ -74,6 +95,7 @@ const fn pending(
         note,
         stage: Stage::Pending { motivo },
         systems: ALL,
+        section,
     }
 }
 
@@ -94,49 +116,63 @@ pub const FEATURES: &[Feature] = &[
         ALL,
     ),
     pending(
+        Section::Screens,
         "acomodo",
         "Acomodar las pantallas",
         "Coloca cada pantalla en su lugar real",
         "Necesita el monitor virtual, que llegará en otra versión",
     ),
     pending(
+        Section::Settings,
         "inicio",
         "Abrir al iniciar el equipo",
         "Se queda en la bandeja del sistema",
         LATER,
     ),
     pending(
+        Section::Settings,
         "bandeja",
         "Seguir en la bandeja al cerrar",
         "La conexión no se corta",
         LATER,
     ),
     pending(
+        Section::Settings,
         "reconectar",
         "Reconectar equipos conocidos",
         "Cuando vuelvan a la red",
         LATER,
     ),
-    pending("bateria", "Ahorrar con batería", "Baja a 30 Hz", LATER),
     pending(
+        Section::Settings,
+        "bateria",
+        "Ahorrar con batería",
+        "Baja a 30 Hz",
+        LATER,
+    ),
+    pending(
+        Section::Image,
         "adaptar",
         "Bajar la calidad si la red empeora",
         "Se ajusta sola",
         LATER,
     ),
     pending(
+        Section::Labs,
         "toque",
         "Tocar desde el teléfono",
         "Controla el escritorio con el dedo",
         LATER,
     ),
     pending(
+        Section::Labs,
         "portapapeles",
         "Portapapeles compartido",
         "Copia en un equipo y pega en otro",
         LATER,
     ),
     pending(
+        Section::Labs,
         "audio",
         "Audio",
         "Escucha el sonido en la otra pantalla",

@@ -8,6 +8,7 @@ members = [
     "crates/transport",
     "crates/video",
     "crates/platform-windows",
+    "apps/desktop",
     "apps/host",
     "apps/receiver",
 ]
@@ -27,6 +28,7 @@ expect_used = "warn"
 
 [workspace.dependencies]
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["alloc", "aws-lc-sys"] }
+base64 = "0.22"
 openh264 = "0.9.10"
 openh264-sys2 = "0.9.10"
 postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
@@ -35,6 +37,7 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0"
 sharedesktop-control = { path = "crates/control" }
+sharedesktop-host = { path = "apps/host" }
 sharedesktop-platform-windows = { path = "crates/platform-windows" }
 sharedesktop-protocol = { path = "crates/protocol" }
 sharedesktop-receiver = { path = "apps/receiver" }
@@ -44,6 +47,8 @@ sharedesktop-transport = { path = "crates/transport" }
 sharedesktop-video = { path = "crates/video" }
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 spake2 = "0.4.0"
+tauri = { version = "2.13", default-features = false, features = ["wry", "x11"] }
+tauri-build = { version = "2.6", default-features = false }
 toml = { version = "1.1", default-features = false, features = ["std", "parse", "display", "serde", "preserve_order"] }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",

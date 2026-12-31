@@ -62,6 +62,7 @@ pub fn run_session(
             .flatten();
         options.reporter.event(Event::Connected {
             nombre: known.map_or_else(String::new, |peer| peer.name),
+            huella: transport.peer().to_hex(),
             ancho: mode.width.into(),
             alto: mode.height.into(),
             hz: mode.refresh_mhz / 1000,
