@@ -46,6 +46,12 @@ Probar nasm "$carpeta\sharedesktop-host.exe" $Objeto
 # `satd_sad` es del codificador. El receptor solo decodifica, y usa otras.
 Probar nasm "$carpeta\sharedesktop-receiver.exe" "$(Split-Path $Objeto)\mc_luma.o"
 
+# GitHub ejecuta todo como administrador, y ahí WebView2 no hace caso de la variable que
+# abre su puerto de pruebas. Esta directiva sí la respeta. La máquina se desecha al acabar.
+$directiva = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+New-Item -Force $directiva | Out-Null
+Set-ItemProperty $directiva 'sharedesktop.exe' '--remote-debugging-port=9333'
+
 Paso 'Emparejar, ver y abrir la aplicación'
 Probar emparejar $carpeta "$datos\datos"
 Probar reconectar $carpeta "$datos\datos" --ventana

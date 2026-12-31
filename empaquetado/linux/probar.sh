@@ -31,6 +31,10 @@ case $sistema in
   *) fallo "sistema desconocido: $sistema" ;;
 esac
 
+# La persona inventada no puede leer la carpeta de quien compiló.
+install -m755 "$probador" /usr/local/bin/probar_paquete
+probador=/usr/local/bin/probar_paquete
+
 paso "Instalar la versión anterior"
 instalar "$anterior"
 antes=$(version)
