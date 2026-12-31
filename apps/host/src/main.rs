@@ -1,7 +1,8 @@
 use std::{error::Error, net::TcpListener, process::ExitCode};
 
 use sharedesktop_host::{
-    Options, Pattern, Reach, choose_address, local_network, pair, screen_capture, serve,
+    DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, local_network, pair,
+    screen_capture, serve,
 };
 use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
 use sharedesktop_transport::parse_address;
@@ -13,9 +14,13 @@ const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
   --red [DIRECCIÓN]        escucha en la red local, no solo en este equipo
   --emparejar              muestra un código para un equipo nuevo; con --pantalla o
                            --resolucion, comparte al terminar
+  --en-vuelo N             cuadros sin confirmar antes de omitir, de 1 a 60; para medir
+  --diagnostico            muestra los mensajes internos del códec
   --listar-pantallas       muestra las pantallas y termina
   --listar-equipos         muestra los equipos emparejados y termina
   --olvidar HUELLA         olvida un equipo y termina";
+
+const MAX_IN_FLIGHT: usize = 60;
 
 const DEFAULT_SOURCE: Source = Source::Pattern {
     width: 1280,
@@ -29,6 +34,8 @@ enum Command {
         source: Option<Source>,
         reach: Reach,
         pair: bool,
+        in_flight: usize,
+        diagnostics: bool,
     },
     ListScreens,
     ListPeers,
@@ -73,7 +80,7 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
         Command::Forget(fingerprint) => {
             let peer = store.forget(&fingerprint)?;
             println!(
-                "Olvidado: {:?}. Si está viendo la pantalla ahora mismo, cierra también el host",
+                "Olvidado: {:?}. Si está viendo la pantalla, dejará de verla en unos segundos",
                 peer.name
             );
             Ok(())
@@ -82,7 +89,16 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
             source,
             reach,
             pair,
-        } => share(&store, source, reach, pair),
+            in_flight,
+            diagnostics,
+        } => {
+            let options = Options {
+                max_in_flight: in_flight,
+                diagnostics,
+                ..Options::default()
+            };
+            share(&store, source, reach, pair, options)
+        }
     }
 }
 
@@ -91,6 +107,7 @@ fn share(
     source: Option<Source>,
     reach: Reach,
     pair_first: bool,
+    mut options: Options,
 ) -> Result<(), Box<dyn Error>> {
     let listen = choose_address(reach, &*local_network())?;
     let addr = listen.addr;
@@ -127,7 +144,6 @@ fn share(
         );
     }
 
-    let mut options = Options::default();
     let mut source: Box<dyn FrameSource> = match source {
         Source::Pattern { width, height } => {
             Box::new(Pattern::new(width, height).map_err(SourceError::from)?)
@@ -166,6 +182,7 @@ fn list_screens() -> Result<(), SourceError> {
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args.peekable();
     let (mut source, mut reach, mut pair, mut alone) = (None, None, false, None);
+    let (mut in_flight, mut diagnostics) = (None, false);
     let mut count = 0;
     while let Some(flag) = args.next() {
         count += 1;
@@ -188,6 +205,17 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 reach.replace(value).is_some()
             }
             "--emparejar" => std::mem::replace(&mut pair, true),
+            "--en-vuelo" => {
+                let limit = args
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .filter(|limit| (1..=MAX_IN_FLIGHT).contains(limit))
+                    .ok_or(format!(
+                        "--en-vuelo necesita un número de 1 a {MAX_IN_FLIGHT}"
+                    ))?;
+                in_flight.replace(limit).is_some()
+            }
+            "--diagnostico" => std::mem::replace(&mut diagnostics, true),
             "--listar-pantallas" => alone.replace(Command::ListScreens).is_some(),
             "--listar-equipos" => alone.replace(Command::ListPeers).is_some(),
             "--olvidar" => {
@@ -210,6 +238,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             source: source.or((!pair).then_some(DEFAULT_SOURCE)),
             reach: reach.unwrap_or(Reach::ThisComputer),
             pair,
+            in_flight: in_flight.unwrap_or(DEFAULT_IN_FLIGHT),
+            diagnostics,
         }),
     }
 }
@@ -237,6 +267,8 @@ mod tests {
             source,
             reach,
             pair,
+            in_flight: DEFAULT_IN_FLIGHT,
+            diagnostics: false,
         })
     }
 
@@ -265,6 +297,16 @@ mod tests {
                 &["--red", "192.168.0.10", "--emparejar", "--pantalla", "2"],
                 share(screen, Address("192.168.0.10:7420".parse().unwrap()), true),
             ),
+            (
+                &["--en-vuelo", "3", "--diagnostico"],
+                Ok(Command::Share {
+                    source: Some(DEFAULT_SOURCE),
+                    reach: ThisComputer,
+                    pair: false,
+                    in_flight: 3,
+                    diagnostics: true,
+                }),
+            ),
             (&["--listar-pantallas"], Ok(Command::ListScreens)),
             (&["--listar-equipos"], Ok(Command::ListPeers)),
             (&["--olvidar", "1a2b"], Ok(Command::Forget("1a2b".into()))),
@@ -286,6 +328,10 @@ mod tests {
             &["--red", "0.0.0.0"],
             &["--red", "100.100.1.1"],
             &["--red", "--red"],
+            &["--en-vuelo"],
+            &["--en-vuelo", "0"],
+            &["--en-vuelo", "61"],
+            &["--diagnostico", "--diagnostico"],
             &["--olvidar"],
             &["--listar-equipos", "--red"],
         ] {

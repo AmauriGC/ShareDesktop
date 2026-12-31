@@ -12,6 +12,8 @@ pub struct Stages {
     pub convert: Histogram,
     pub encode: Histogram,
     pub send: Histogram,
+    /// Enviar, viajar y volver la confirmación, sin lo que tarda el receptor.
+    pub network: Histogram,
     /// Desde que se captura hasta que el receptor confirma que lo mostró. Incluye el
     /// viaje de vuelta, así que el retraso real es algo menor.
     pub total: Histogram,
@@ -25,6 +27,7 @@ impl fmt::Display for Stages {
             ("convertir", &self.convert),
             ("codificar", &self.encode),
             ("enviar", &self.send),
+            ("red", &self.network),
             ("total", &self.total),
         ] {
             if let (Some(p50), Some(p99), Some(max)) =

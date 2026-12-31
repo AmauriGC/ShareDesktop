@@ -90,6 +90,25 @@ fn un_equipo_desconocido_u_olvidado_no_ve_nada() {
 }
 
 #[test]
+fn olvidar_un_equipo_conectado_corta_su_sesion() {
+    let (host, friend) = paired("olvidado-conectado");
+    let addr = start_host(&host);
+    let watching = {
+        let friend = friend.clone();
+        thread::spawn(move || run(addr, &friend, &ReceiverOptions::default()))
+    };
+    thread::sleep(Duration::from_millis(1500));
+    assert!(!watching.is_finished());
+    let start = Instant::now();
+    host.forget(&friend.identity().fingerprint().to_string())
+        .unwrap();
+    let received = watching.join().unwrap().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert!(received.reason.contains("dejó de estar emparejado"));
+    assert!(rejection(watch(addr, &friend)).contains("no está emparejado"));
+}
+
+#[test]
 fn quien_no_esta_autorizado_solo_recibe_el_rechazo() {
     let host = store("solo-rechazo", "host");
     let addr = start_host(&host);

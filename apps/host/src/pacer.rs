@@ -32,13 +32,30 @@ impl Pacer {
     ///
     /// Devuelve el turno que se atiende.
     pub fn advance(&mut self, now: Instant) -> u64 {
+        self.settle(now);
+        let tick = self.tick;
+        self.tick += 1;
+        tick
+    }
+
+    /// Cuenta ya como omitidos los turnos perdidos hasta ahora.
+    pub fn settle(&mut self, now: Instant) {
+        self.omitted += self.skip_lost(now);
+    }
+
+    /// Salta los turnos completos ya perdidos sin contarlos, y dice cuántos son.
+    pub fn skip_lost(&mut self, now: Instant) -> u64 {
         let elapsed = now.saturating_duration_since(self.start).as_nanos();
         let current = elapsed * u128::from(self.refresh_mhz) / 1_000_000_000_000;
         let current = u64::try_from(current).unwrap_or(u64::MAX - 1);
-        self.omitted += current.saturating_sub(self.tick);
-        let tick = self.tick.max(current);
-        self.tick = tick + 1;
-        tick
+        let lost = current.saturating_sub(self.tick);
+        self.tick += lost;
+        lost
+    }
+
+    /// El turno que toca ahora.
+    pub fn tick(&self) -> u64 {
+        self.tick
     }
 
     /// Se llama después de esperar una imagen. Si no hubo ninguna durante el turno
@@ -101,5 +118,22 @@ mod tests {
         assert_eq!(pacer.advance(late), 4);
         assert_eq!(pacer.omitted(), 3);
         assert_eq!(pacer.until_due(late), Duration::from_millis(50));
+    }
+
+    #[test]
+    fn lo_perdido_esperando_a_la_red_se_cuenta_aparte() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut pacer = Pacer::new(start, 10_000);
+        pacer.advance(start);
+        // Codificar tardó hasta los 250 ms: se pierde el turno 1.
+        pacer.settle(at(250));
+        assert_eq!(pacer.omitted(), 1);
+        // La red no deja enviar hasta los 520 ms: se pierden el 2, el 3 y el 4.
+        assert_eq!(pacer.skip_lost(at(520)), 3);
+        assert_eq!(pacer.advance(at(520)), 5);
+        assert_eq!(pacer.omitted(), 1);
+        // Una espera más corta que un turno no pierde ninguno.
+        assert_eq!(pacer.skip_lost(at(590)), 0);
     }
 }

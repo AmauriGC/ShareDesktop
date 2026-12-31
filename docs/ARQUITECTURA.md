@@ -93,6 +93,8 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 - Sin `--red` solo se escucha en `127.0.0.1`. Con ella, en **una** dirección privada: la del Wi-Fi o el cable, no la de una VPN. Las direcciones públicas y `100.64.0.0/10` se rechazan.
 - Un hilo lee y otro escribe. Ninguno espera a la red con el estado de TLS bloqueado.
 - El retraso total lo mide el host con su reloj, desde que captura hasta que el receptor confirma.
+- **Límite en vuelo**: el host deja de codificar con 6 cuadros sin confirmar, o si el más antiguo lleva 150 ms. Al llegar una confirmación envía la imagen más nueva. Se saltan el límite el cuadro clave que pide el receptor y el negro por bloqueo.
+- Olvidar un equipo corta su sesión: el host comprueba la lista cada segundo.
 
 ### 6. Captura: un trait para todos los sistemas
 

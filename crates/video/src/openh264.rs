@@ -12,7 +12,8 @@ use openh264::{
 
 use crate::{Decoder, Encoded, Encoder, I420Frame, VideoError, check_size};
 
-const KEYFRAME_INTERVAL: u32 = 60;
+/// Cuadros entre dos cuadros clave si nadie pide uno antes.
+pub const KEYFRAME_INTERVAL: u32 = 60;
 const BITRATE_720P: u32 = 10_000_000;
 const BITRATE_1080P: u32 = 20_000_000;
 /// Más hilos dejan menos núcleos para el resto y parten la imagen en más porciones.
@@ -37,6 +38,7 @@ pub enum Content {
 /// Codificador por software.
 pub struct OpenH264Encoder {
     raw: RawEncoder,
+    config: EncoderConfig,
     size: (usize, usize),
     started: bool,
     keyframe_requested: bool,
@@ -59,6 +61,14 @@ impl OpenH264Encoder {
         Self::with_threads(width, height, frames_per_second, content, threads)
     }
 
+    /// Muestra en la consola todo lo que OpenH264 cuenta. Hay que llamarla antes de
+    /// codificar.
+    pub fn with_diagnostics(mut self) -> Result<Self, VideoError> {
+        self.raw =
+            RawEncoder::with_api_config(OpenH264API::from_source(), self.config.debug(true))?;
+        Ok(self)
+    }
+
     /// Como `new`, con un número de hilos entre 1 y 4. Sirve para comparar.
     pub fn with_threads(
         width: usize,
@@ -75,6 +85,7 @@ impl OpenH264Encoder {
         };
         // El perfil Baseline no tiene cuadros B, que obligarían a retener imágenes.
         let threads = threads.clamp(1, MAX_THREADS) as u16;
+        let camera = content == Content::Camera;
         let mut config = EncoderConfig::new()
             .usage_type(match content {
                 Content::Camera => UsageType::CameraVideoRealTime,
@@ -86,9 +97,12 @@ impl OpenH264Encoder {
             .max_frame_rate(FrameRate::from_hz(frames_per_second))
             .intra_frame_period(IntraFramePeriod::from_num_frames(KEYFRAME_INTERVAL))
             .skip_frames(false)
-            // Si no, inserta cuadros clave por su cuenta, que pesan mucho más. El modo
-            // pantalla la activa de todos modos: ahí solo ocurre si cambia casi todo.
-            .scene_change_detect(false)
+            // Con ella inserta cuadros clave por su cuenta, que pesan mucho más. El modo
+            // pantalla la exige, y no admite las otras dos. OpenH264 lo corrige solo,
+            // pero con un aviso en la consola por cada una.
+            .scene_change_detect(!camera)
+            .adaptive_quantization(camera)
+            .background_detection(camera)
             .num_threads(threads)
             .vui(VuiConfig::bt709());
         if threads > 1 {
@@ -96,6 +110,7 @@ impl OpenH264Encoder {
         }
         Ok(Self {
             raw: RawEncoder::with_api_config(OpenH264API::from_source(), config)?,
+            config,
             size: (width, height),
             started: false,
             keyframe_requested: false,

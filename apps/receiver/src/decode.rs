@@ -105,3 +105,43 @@ fn micros(since: Instant) -> u64 {
 fn new_decoder((width, height): (usize, usize)) -> Result<Box<dyn Decoder>, VideoError> {
     Ok(Box::new(OpenH264Decoder::new(width, height)?))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use sharedesktop_video::{Content, Encoded, Encoder, I420Frame, OpenH264Encoder};
+
+    use super::*;
+
+    #[test]
+    fn minimizada_confirma_todos_los_cuadros() {
+        let size = (320, 180);
+        let confirmations = Confirmations::default();
+        // Nadie recoge las imágenes, como con la ventana minimizada.
+        let output = Output {
+            latest: Arc::default(),
+            notify: Box::new(|| {}),
+        };
+        let stats = SharedWindow::default();
+        let mut pipeline =
+            VideoPipeline::new(size, stats, Some(output), confirmations.clone()).unwrap();
+        let mut encoder = OpenH264Encoder::new(size.0, size.1, 60.0, Content::Camera).unwrap();
+        let mut image = I420Frame::new(size.0, size.1).unwrap();
+        for sequence in 0..6 {
+            image.planes_mut().y.fill(50 + sequence as u8);
+            let mut data = Vec::new();
+            let encoded = encoder.encode(&image, &mut data).unwrap();
+            let frame = VideoFrame {
+                sequence,
+                keyframe: encoded == Encoded::Frame { keyframe: true },
+                data,
+            };
+            assert!(!pipeline.on_frame(&frame).unwrap());
+        }
+        let later = Instant::now() + Duration::from_millis(200);
+        let done = confirmations.take(later);
+        let done: Vec<_> = done.iter().map(|d| (d.sequence, d.shown)).collect();
+        assert_eq!(done, (0..6).map(|n| (n, false)).collect::<Vec<_>>());
+    }
+}

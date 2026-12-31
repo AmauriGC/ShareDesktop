@@ -2,6 +2,8 @@
 
 mod accept;
 mod desk;
+mod flow;
+mod keyframes;
 mod network;
 mod pacer;
 mod pairing;
@@ -16,14 +18,14 @@ use std::{
 };
 
 use sharedesktop_protocol::{DisplayMode, Message};
-use sharedesktop_security::Store;
+use sharedesktop_security::{Permission, Store};
 use sharedesktop_transport::{Connection, Notice, TransportError, send_welcome};
 use sharedesktop_video::{Captured, Content, FrameSource, SourceError};
 
 use desk::{Desk, Visitor};
-use pacer::Pacer;
+use keyframes::FrameWeights;
 use stages::Stages;
-use stream::{End, Prepared, Stream};
+use stream::{End, Guard, Prepared, Stream};
 
 pub use network::{Listen, Reach, choose_address};
 pub use pairing::pair;
@@ -34,23 +36,44 @@ const MAX_REFRESH_MHZ: u32 = 60_000;
 /// Letras de un motivo de cierre. El protocolo admite 256 bytes.
 const MAX_REASON_CHARS: usize = 120;
 
-#[derive(Debug, Clone, Copy, Default)]
+/// Cuadros sin confirmar que admite la red antes de omitir.
+pub const DEFAULT_IN_FLIGHT: usize = 6;
+
+#[derive(Debug, Clone, Copy)]
 pub struct Options {
     /// Tipo de imagen para el que se ajusta el códec.
     pub content: Content,
     /// Cuadros que se envían antes de despedirse. Sin valor, no hay límite.
     pub max_frames: Option<u64>,
+    /// Cuadros enviados sin confirmar a partir de los que se deja de codificar.
+    pub max_in_flight: usize,
+    /// Muestra los mensajes internos del códec.
+    pub diagnostics: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            content: Content::default(),
+            max_frames: None,
+            max_in_flight: DEFAULT_IN_FLIGHT,
+            diagnostics: false,
+        }
+    }
 }
 
 #[derive(Debug)]
 pub struct Summary {
     pub frames: u64,
-    /// Cuadros que no se generaron porque el envío iba atrasado.
-    pub omitted: u64,
+    /// Turnos perdidos porque el host tardó en capturar, convertir o codificar.
+    pub omitted_encoding: u64,
+    /// Turnos con imagen nueva perdidos porque la red no admitía más cuadros.
+    pub omitted_network: u64,
     /// Imágenes que el codificador decidió no enviar.
     pub skipped: u64,
     /// Cuadros enviados sin que la pantalla cambiara.
     pub repeated: u64,
+    pub weights: FrameWeights,
     pub stages: Stages,
     pub reason: String,
     /// La fuente terminó y no sirve para más sesiones.
@@ -66,15 +89,17 @@ pub fn serve(
 ) -> Result<(), TransportError> {
     let desk = Desk::open(listener, store)?;
     loop {
-        match serve_next(&desk, source, options) {
+        match serve_next(&desk, store, source, options) {
             Ok(summary) => {
                 println!(
-                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos {} | sin codificar {}\n{}",
+                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\n{}{}",
                     summary.reason,
                     summary.frames,
                     summary.repeated,
-                    summary.omitted,
+                    summary.omitted_encoding,
+                    summary.omitted_network,
                     summary.skipped,
+                    summary.weights,
                     summary.stages
                 );
                 if summary.source_ended {
@@ -93,17 +118,18 @@ pub fn serve_one(
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
-    serve_next(&Desk::open(listener, store)?, source, options)
+    serve_next(&Desk::open(listener, store)?, store, source, options)
 }
 
 fn serve_next(
     desk: &Desk,
+    store: &Store,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
     let visitor = desk.next();
     let id = visitor.id;
-    let result = serve_session(visitor, source, options);
+    let result = serve_session(visitor, store, source, options);
     // Sin receptor no se conserva ninguna imagen de la pantalla.
     source.discard();
     desk.finish(id);
@@ -112,6 +138,7 @@ fn serve_next(
 
 fn serve_session(
     visitor: Visitor,
+    store: &Store,
     source: &mut dyn FrameSource,
     options: &Options,
 ) -> Result<Summary, TransportError> {
@@ -138,24 +165,33 @@ fn serve_session(
         "Compartiendo con {:?}: {}x{} a {} mHz",
         visitor.name, mode.width, mode.height, mode.refresh_mhz
     );
-    let mut stream = Stream::new(source, &prepared, mode, options.content)
+    let mut stream = Stream::new(source, &prepared, mode, options)
         .map_err(|error| TransportError::Internal(error.to_string()))?;
+    let peer = transport.peer();
     let mut connection = Connection::start(Box::new(transport), |message| match message {
         Message::RequestKeyframe => Ok(Some(Notice::Keyframe)),
         Message::FrameDone(done) => Ok(Some(Notice::FrameDone(done, Instant::now()))),
         other => Err(TransportError::Unexpected(other.kind())),
     })?;
 
-    let mut pacer = Pacer::new(Instant::now(), mode.refresh_mhz);
+    let guard = Guard {
+        replaced: &visitor.replaced,
+        is_paired: &|| {
+            store
+                .find(peer, Permission::CanViewUs)
+                .map(|peer| peer.is_some())
+        },
+    };
     let mut source_ended = false;
-    let reason = match stream.run(
-        &mut connection,
-        &mut pacer,
-        options.max_frames,
-        &visitor.replaced,
-    ) {
+    let reason = match stream.run(&mut connection, options.max_frames, &guard) {
         Ok(End::Peer(reason)) => reason,
         Ok(End::Replaced) => "el mismo equipo abrió otra conexión".into(),
+        Ok(End::Forgotten) => {
+            let reason = "este equipo dejó de estar emparejado con el host";
+            // Si ya no responde, el resultado es el mismo: deja de ver la pantalla.
+            let _ = connection.finish(reason);
+            reason.into()
+        }
         Ok(End::Limit) => {
             connection.finish("fin de la transmisión")?;
             "límite de cuadros".into()
@@ -176,9 +212,11 @@ fn serve_session(
     };
     Ok(Summary {
         frames: stream.sequence,
-        omitted: pacer.omitted(),
+        omitted_encoding: stream.omitted_encoding(),
+        omitted_network: stream.omitted_network,
         skipped: stream.skipped,
         repeated: stream.repeated,
+        weights: stream.weights,
         stages: stream.stages,
         reason,
         source_ended,
