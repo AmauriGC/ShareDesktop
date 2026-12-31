@@ -1,0 +1,18 @@
+#!/bin/sh
+# Rechaza coautores, firmas de herramientas y formatos incorrectos.
+msg=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")
+
+if printf '%s\n' "$msg" | grep -Eiq '^[[:space:]]*co-authored-by:|generated (with|by).*claude|https?://([a-z0-9-]+\.)*claude\.(ai|com)|^[[:space:]]*claude-session:'; then
+  echo "Commit rechazado: quita los coautores y las firmas o enlaces de Claude." >&2
+  exit 1
+fi
+
+title=$(printf '%s\n' "$msg" | sed '/^[[:space:]]*$/d' | head -n 1)
+case "$title" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$title" | grep -Eq '^(feat|fix|perf|refactor|test|docs|build|ci|chore)(\([^)]+\))?!?: .+'; then
+  echo "Commit rechazado: usa 'tipo(ámbito): descripción'. Ver CONTRIBUTING.md." >&2
+  exit 1
+fi

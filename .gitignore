@@ -1,0 +1,24 @@
+# Rust
+/target/
+
+# Android
+.gradle/
+**/build/
+local.properties
+
+# Firma y secretos
+*.pfx
+*.p12
+*.pvk
+*.snk
+*.key
+*.pem
+*.jks
+*.keystore
+.env
+
+# Editores y sistema
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
