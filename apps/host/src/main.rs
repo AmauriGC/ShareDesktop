@@ -2,7 +2,7 @@ use std::{error::Error, net::TcpListener, process::ExitCode};
 
 use sharedesktop_control::{Controls, Event, PairingCode, Reporter, Role};
 use sharedesktop_host::{
-    DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, hz_help, is_valid_hz,
+    Codec, DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, hz_help, is_valid_hz,
     is_valid_mbps, local_network, mbps_help, pair, screen_capture, serve,
 };
 use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
@@ -15,6 +15,7 @@ const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
   --red [DIRECCIÓN]        escucha en la red local, no solo en este equipo
   --emparejar              muestra un código para un equipo nuevo; con --pantalla o
                            --resolucion, comparte al terminar
+  --codificador CUÁL       auto (la GPU si funciona), gpu o cpu; auto si no se indica
   --en-vuelo N             cuadros sin confirmar antes de omitir, de 1 a 60; para medir
   --mbps N                 Mbps que se intentan no superar, de 5 a 60
   --hz N                   30 o 60 cuadros por segundo
@@ -43,6 +44,7 @@ enum Command {
         mbps: Option<u32>,
         hz: Option<u32>,
         control: bool,
+        codec: Codec,
     },
     ListScreens,
     ListPeers,
@@ -133,6 +135,7 @@ fn execute(command: Command, reporter: &Reporter) -> Result<(), Box<dyn Error>> 
             mbps,
             hz,
             control,
+            codec,
         } => {
             let controls = if control {
                 Controls::from_stdin(reporter)?
@@ -146,6 +149,7 @@ fn execute(command: Command, reporter: &Reporter) -> Result<(), Box<dyn Error>> 
                 hz,
                 reporter: reporter.clone(),
                 controls,
+                codec,
                 ..Options::default()
             };
             share(&store, source, reach, pair, options)
@@ -258,7 +262,7 @@ fn list_screens() -> Result<(), SourceError> {
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args.peekable();
     let (mut source, mut reach, mut pair, mut alone) = (None, None, false, None);
-    let (mut in_flight, mut diagnostics) = (None, false);
+    let (mut in_flight, mut diagnostics, mut codec) = (None, false, None);
     let (mut mbps, mut hz, mut control) = (None, None, false);
     let mut count = 0;
     while let Some(flag) = args.next() {
@@ -305,6 +309,15 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 hz.replace(value).is_some()
             }
             "--control" => std::mem::replace(&mut control, true),
+            "--codificador" => {
+                let value = match args.next().as_deref() {
+                    Some("auto") => Codec::Auto,
+                    Some("gpu") => Codec::Gpu,
+                    Some("cpu") => Codec::Cpu,
+                    _ => return Err("--codificador necesita auto, gpu o cpu".into()),
+                };
+                codec.replace(value).is_some()
+            }
             "--diagnostico" => std::mem::replace(&mut diagnostics, true),
             "--listar-pantallas" => alone.replace(Command::ListScreens).is_some(),
             "--listar-equipos" => alone.replace(Command::ListPeers).is_some(),
@@ -333,6 +346,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             mbps,
             hz,
             control,
+            codec: codec.unwrap_or(Codec::Auto),
         }),
     }
 }
@@ -365,6 +379,7 @@ mod tests {
             mbps: None,
             hz: None,
             control: false,
+            codec: Codec::Auto,
         })
     }
 
@@ -403,6 +418,8 @@ mod tests {
                     "--hz",
                     "30",
                     "--control",
+                    "--codificador",
+                    "cpu",
                 ],
                 Ok(Command::Share {
                     source: Some(DEFAULT_SOURCE),
@@ -413,6 +430,7 @@ mod tests {
                     mbps: Some(40),
                     hz: Some(30),
                     control: true,
+                    codec: Codec::Cpu,
                 }),
             ),
             (&["--listar-pantallas"], Ok(Command::ListScreens)),
@@ -437,6 +455,9 @@ mod tests {
             &["--red", "100.100.1.1"],
             &["--red", "--red"],
             &["--en-vuelo"],
+            &["--codificador"],
+            &["--codificador", "otro"],
+            &["--codificador", "gpu", "--codificador", "cpu"],
             &["--en-vuelo", "0"],
             &["--en-vuelo", "61"],
             &["--diagnostico", "--diagnostico"],

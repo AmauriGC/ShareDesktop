@@ -2,6 +2,7 @@
 
 mod accept;
 mod desk;
+mod encoder;
 mod flow;
 mod keyframes;
 mod network;
@@ -30,10 +31,11 @@ use keyframes::FrameWeights;
 use stages::Stages;
 use stream::{End, Guard, Prepared, Stream};
 
+pub use encoder::{Codec, Hardware, HardwareFactory};
 pub use network::{Listen, Reach, choose_address};
 pub use pairing::pair;
 pub use pattern::Pattern;
-pub use platform::{local_network, screen_capture};
+pub use platform::{hardware_encoder, local_network, screen_capture};
 pub use quality::{hz_help, is_valid_hz, is_valid_mbps, mbps_help};
 
 const STOPPED: &str = "el host dejó de compartir";
@@ -64,6 +66,9 @@ pub struct Options {
     pub reporter: Reporter,
     /// Órdenes de quien controla el programa.
     pub controls: Controls,
+    pub codec: Codec,
+    /// Cómo se crea el codificador por GPU. Las pruebas ponen aquí uno falso.
+    pub hardware: HardwareFactory,
 }
 
 impl Default for Options {
@@ -77,6 +82,8 @@ impl Default for Options {
             hz: None,
             reporter: Reporter::default(),
             controls: Controls::default(),
+            codec: Codec::default(),
+            hardware: hardware_encoder,
         }
     }
 }
@@ -94,6 +101,8 @@ pub struct Summary {
     pub repeated: u64,
     pub weights: FrameWeights,
     pub stages: Stages,
+    /// Qué codificador se usó.
+    pub encoder: String,
     pub reason: String,
     /// La fuente terminó y no sirve para más sesiones.
     pub source_ended: bool,
@@ -115,13 +124,14 @@ pub fn serve(
         match serve_visitor(&desk, visitor, store, source, &mut options) {
             Ok(summary) => {
                 reporter.console(&format!(
-                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\n{}{}",
+                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
                     summary.reason,
                     summary.frames,
                     summary.repeated,
                     summary.omitted_encoding,
                     summary.omitted_network,
                     summary.skipped,
+                    summary.encoder,
                     summary.weights,
                     summary.stages
                 ));
@@ -288,6 +298,7 @@ fn serve_session(
         skipped: stream.skipped,
         repeated: stream.repeated,
         weights: stream.weights,
+        encoder: stream.encoder.description().to_string(),
         stages: stream.stages,
         reason,
         source_ended,

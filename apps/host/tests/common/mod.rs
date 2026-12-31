@@ -164,6 +164,21 @@ impl Noise {
             rows,
         }
     }
+
+    /// Llena de detalle la parte quieta. Así un cuadro clave pesa mucho más que los
+    /// demás, como pasa con el texto.
+    pub fn with_background(mut self) -> Self {
+        let width = self.image.width();
+        for (position, value) in self.image.planes_mut().y.iter_mut().enumerate() {
+            let (x, y) = (position % width, position / width);
+            *value = if (x / 3 * 7 + y / 4 * 13) % 11 < 4 && y % 20 < 12 {
+                40
+            } else {
+                230
+            };
+        }
+        self
+    }
 }
 
 impl FrameSource for Noise {

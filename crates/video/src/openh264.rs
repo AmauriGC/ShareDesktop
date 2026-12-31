@@ -13,8 +13,10 @@ use openh264_sys2::{ENCODER_OPTION_TRACE_LEVEL, WELS_LOG_QUIET};
 
 use crate::{Decoder, Encoded, Encoder, I420Frame, VideoError, check_size};
 
-/// Cuadros entre dos cuadros clave si nadie pide uno antes.
-pub const KEYFRAME_INTERVAL: u32 = 60;
+/// Cuadros entre dos cuadros clave si nadie pide uno antes: un minuto a 60 por segundo.
+/// Pesan mucho más que los demás. TCP no pierde cuadros y el receptor pide uno cuando
+/// lo necesita, así que solo sirven de último recurso.
+pub const KEYFRAME_INTERVAL: u32 = 3600;
 const BITRATE_720P: u32 = 10_000_000;
 const BITRATE_1080P: u32 = 20_000_000;
 /// Más hilos dejan menos núcleos para el resto y parten la imagen en más porciones.
@@ -25,6 +27,15 @@ const MAX_SLICE_BYTES: u32 = 20_000;
 impl From<openh264::Error> for VideoError {
     fn from(error: openh264::Error) -> Self {
         Self::Codec(error.to_string())
+    }
+}
+
+/// Bits por segundo para ese tamaño de imagen.
+pub fn default_bitrate(width: usize, height: usize) -> u32 {
+    if width * height > 1280 * 720 {
+        BITRATE_1080P
+    } else {
+        BITRATE_720P
     }
 }
 
@@ -88,11 +99,7 @@ impl OpenH264Encoder {
         threads: usize,
     ) -> Result<Self, VideoError> {
         check_size(width, height)?;
-        let bitrate = if width * height > 1280 * 720 {
-            BITRATE_1080P
-        } else {
-            BITRATE_720P
-        };
+        let bitrate = default_bitrate(width, height);
         // El perfil Baseline no tiene cuadros B, que obligarían a retener imágenes.
         let threads = threads.clamp(1, MAX_THREADS) as u16;
         let camera = content == Content::Camera;

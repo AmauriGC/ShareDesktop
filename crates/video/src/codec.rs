@@ -10,6 +10,18 @@ pub enum Encoded {
     Skipped,
 }
 
+/// Ajustes con los que se crea un codificador.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EncoderSettings {
+    pub width: usize,
+    pub height: usize,
+    pub frames_per_second: f32,
+    /// Bits por segundo.
+    pub bitrate: u32,
+    /// Cuadros entre dos cuadros clave si nadie pide uno antes.
+    pub keyframe_interval: u32,
+}
+
 pub trait Encoder: Send {
     /// Codifica una imagen en `out`, que se vacía antes. No retiene cuadros: lo
     /// que devuelve corresponde siempre a `frame`.
