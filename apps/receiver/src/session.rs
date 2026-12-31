@@ -4,8 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use sharedesktop_control::{Event, NotApplied, QualityChange};
 use sharedesktop_protocol::{DisplayMode, Message};
-use sharedesktop_security::{Store, computer_name};
+use sharedesktop_security::{Permission, Store, computer_name};
 use sharedesktop_transport::{Connection, Notice, TransportError, client_handshake, now_us};
 use sharedesktop_video::VideoError;
 
@@ -50,10 +51,22 @@ pub fn run_session(
     let same_computer = addr.ip().to_canonical().is_loopback()
         || transport.peer() == store.identity().fingerprint();
     let mode = client_handshake(&mut transport, computer_name(), REQUESTED_MODE)?;
-    println!(
+    options.reporter.console(&format!(
         "Conectado: {}x{} a {} mHz",
         mode.width, mode.height, mode.refresh_mhz
-    );
+    ));
+    if options.reporter.is_control() {
+        let known = store
+            .find(transport.peer(), Permission::WeCanView)
+            .ok()
+            .flatten();
+        options.reporter.event(Event::Connected {
+            nombre: known.map_or_else(String::new, |peer| peer.name),
+            ancho: mode.width.into(),
+            alto: mode.height.into(),
+            hz: mode.refresh_mhz / 1000,
+        });
+    }
 
     let size = (mode.width.into(), mode.height.into());
     let confirmations = Confirmations::default();
@@ -75,14 +88,13 @@ pub fn run_session(
     confirmations.set_waker(connection.waker());
 
     let mut total = Total::default();
-    let end = options.duration.map(|duration| start + duration);
     let result = report_loop(
         &mut connection,
+        options,
         &confirmations,
         stats,
         &mut total,
         start,
-        end,
         stop,
     );
     let elapsed = start.elapsed();
@@ -102,6 +114,27 @@ fn internal(error: VideoError) -> TransportError {
     TransportError::Internal(error.to_string())
 }
 
+/// De aquí no depende la calidad.
+fn refuse(change: &QualityChange) -> Event {
+    let asked = [
+        ("mbps", change.mbps.is_some()),
+        ("hz", change.hz.is_some()),
+        ("resolucion", change.resolucion.is_some()),
+    ];
+    Event::Quality {
+        mbps: None,
+        hz: None,
+        sin_aplicar: asked
+            .into_iter()
+            .filter(|(_, asked)| *asked)
+            .map(|(option, _)| NotApplied {
+                opcion: option.into(),
+                motivo: "la decide el equipo que comparte".into(),
+            })
+            .collect(),
+    }
+}
+
 enum End {
     Host(String),
     Receiver(&'static str),
@@ -109,13 +142,14 @@ enum End {
 
 fn report_loop(
     connection: &mut Connection,
+    options: &Options,
     confirmations: &Confirmations,
     stats: &SharedWindow,
     total: &mut Total,
     start: Instant,
-    end: Option<Instant>,
     stop: &AtomicBool,
 ) -> Result<End, TransportError> {
+    let end = options.duration.map(|duration| start + duration);
     let mut last_report = start;
     loop {
         let next_report = last_report + REPORT_INTERVAL;
@@ -139,11 +173,23 @@ fn report_loop(
         if now >= next_report {
             let mut window = stats.take();
             total.add(&window);
-            println!("{}", window.report(now - last_report));
+            let elapsed = now - last_report;
+            if options.reporter.is_control() {
+                let status = window.status(elapsed, total);
+                options.reporter.event(Event::Status(status));
+            } else {
+                options.reporter.console(&window.report(elapsed));
+            }
             last_report = now;
             connection.send(&Message::Ping {
                 timestamp_us: now_us(),
             })?;
+        }
+        if let Some(change) = options.controls.take_quality() {
+            options.reporter.event(refuse(&change));
+        }
+        if options.controls.is_stopped() {
+            return Ok(End::Receiver("lo pidió quien controla el programa"));
         }
         if stop.load(Ordering::Relaxed) {
             return Ok(End::Receiver("ventana cerrada"));

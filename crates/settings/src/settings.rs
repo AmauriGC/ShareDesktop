@@ -1,0 +1,108 @@
+use std::collections::BTreeMap;
+
+use toml::Table;
+
+use crate::{
+    FEATURES, ImageOverrides, ImageSettings, System, Theme, feature,
+    read::{Reader, put, update},
+};
+
+/// Versión del archivo que escribe este programa.
+pub const VERSION: u32 = 1;
+/// Letras de una huella completa.
+const FINGERPRINT_CHARS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Settings {
+    pub image: ImageSettings,
+    /// El video ocupa toda la pantalla al conectar.
+    pub fullscreen: bool,
+    pub theme: Theme,
+    /// Lo que el usuario encendió o apagó de las funciones en prueba.
+    pub features: BTreeMap<String, bool>,
+    /// Cambios propios de cada equipo, por su huella.
+    pub peers: BTreeMap<String, ImageOverrides>,
+}
+
+impl Settings {
+    /// Imagen que toca para un equipo: la general con sus cambios.
+    pub fn image_for(&self, fingerprint: &str) -> ImageSettings {
+        match self.peers.get(fingerprint) {
+            Some(changes) => self.image.with(changes),
+            None => self.image,
+        }
+    }
+
+    pub fn is_on(&self, id: &str) -> bool {
+        let chosen = self.features.get(id).copied();
+        feature(id).is_some_and(|feature| feature.is_on(chosen, System::current()))
+    }
+
+    pub(crate) fn read(table: &Table, problems: &mut Vec<String>) -> Self {
+        let mut from = Reader::new(table, problems);
+        let image = ImageSettings::default().with(&ImageOverrides::read(from.section("imagen")));
+        let fullscreen = from
+            .section("ventana")
+            .flag("pantalla_completa")
+            .unwrap_or(false);
+        let theme = Theme::read(&mut from.section("tema"));
+        let mut section = from.section("funciones");
+        let mut features = BTreeMap::new();
+        for id in section.names() {
+            // Las que no se conocen siguen en el archivo, pero aquí no cuentan.
+            if feature(&id).is_some()
+                && let Some(on) = section.flag(&id)
+            {
+                features.insert(id, on);
+            }
+        }
+        let mut section = from.section("equipos");
+        let mut peers = BTreeMap::new();
+        for fingerprint in section.names() {
+            if is_fingerprint(&fingerprint) {
+                let changes = ImageOverrides::read(section.section(&fingerprint));
+                peers.insert(fingerprint, changes);
+            }
+        }
+        Self {
+            image,
+            fullscreen,
+            theme,
+            features,
+            peers,
+        }
+    }
+
+    /// Escribe sobre lo que ya había, para conservar las claves desconocidas.
+    pub(crate) fn write(&self, table: &mut Table) {
+        put(table, "version", Some(VERSION));
+        update(table, "imagen", |table| {
+            ImageOverrides::from(self.image).write(table)
+        });
+        update(table, "ventana", |table| {
+            put(table, "pantalla_completa", Some(self.fullscreen));
+        });
+        update(table, "tema", |table| self.theme.write(table));
+        update(table, "funciones", |table| {
+            for feature in FEATURES {
+                put(table, feature.id, self.features.get(feature.id).copied());
+            }
+        });
+        update(table, "equipos", |table| {
+            // Un equipo sin cambios se borra; el que no se entiende se deja.
+            let known: Vec<_> = table
+                .keys()
+                .filter(|key| is_fingerprint(key))
+                .cloned()
+                .collect();
+            for fingerprint in known.iter().chain(self.peers.keys()) {
+                let changes = self.peers.get(fingerprint).copied().unwrap_or_default();
+                update(table, fingerprint, |table| changes.write(table));
+            }
+        });
+    }
+}
+
+fn is_fingerprint(text: &str) -> bool {
+    text.len() == FINGERPRINT_CHARS && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}

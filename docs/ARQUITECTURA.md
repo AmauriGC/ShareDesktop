@@ -103,12 +103,23 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 - Windows: [DXGI Desktop Duplication](https://learn.microsoft.com/windows/win32/direct3ddxgi/desktop-dup-api), sin borde ni avisos. Se descartó Windows.Graphics.Capture porque dibuja un borde amarillo y quitarlo exige permiso del usuario.
 - Tras 1 segundo sin acceso, por ejemplo con la sesión bloqueada, se envía negro y se olvida la última imagen.
 
+### 7. La aplicación maneja al host y al receptor como programas aparte
+
+- Con `--control` escriben eventos y leen órdenes: una línea JSON cada una, con versión. Un fallo del video no cierra la aplicación, y cada ventana tiene su propio proceso.
+- Si la entrada se cierra, quien controlaba murió: el programa se despide y termina. Si a los 3 segundos no ha podido, se corta. Una pantalla compartida nunca queda sin nadie que la controle.
+- El código de emparejamiento solo sale por ese canal.
+- **Mbps y frecuencia** se cambian en marcha creando otro codificador. Su primer cuadro es clave y del mismo tamaño, y la conexión sigue.
+- La configuración es un archivo TOML con versión, en `%APPDATA%\ShareDesktop` o `~/.config/sharedesktop`. Las claves están aparte.
+
 ## Estructura prevista
 
 ```
 crates/
   protocol/          mensajes y versiones, sin dependencias de plataforma
   transport/         TCP/TLS y túnel adb
+  security/          identidad, emparejamiento y equipos conocidos
+  settings/          configuración, temas y funciones en prueba
+  control/           eventos y órdenes entre la aplicación y los programas
   video/             traits de captura, códec e imagen común
   platform-windows/  monitor virtual y captura
   platform-linux/    portal, Hyprland, EVDI

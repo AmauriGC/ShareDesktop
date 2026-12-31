@@ -226,3 +226,29 @@ fn tamanos_que_no_coinciden() {
     assert!(OpenH264Encoder::new(321, 180, 60.0, Content::Camera).is_err());
     assert!(OpenH264Decoder::new(8000, 4000).is_err());
 }
+
+#[test]
+fn los_mbps_pedidos_cambian_el_peso() {
+    // Ruido suave y distinto en cada cuadro: gasta todo lo que se le permita. Con uno
+    // fuerte se pasa del límite pida lo que se pida.
+    let mut seed = 1_u32;
+    let mut noise = I420Frame::new(WIDTH, HEIGHT).unwrap();
+    for content in CONTENTS {
+        let mut bytes = |mbps: u32| -> usize {
+            let mut encoder = encoder(content).with_bitrate(mbps * 1_000_000).unwrap();
+            let mut data = Vec::new();
+            let mut total = 0;
+            for _ in 0..60 {
+                for value in noise.planes_mut().y {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    *value = 16 + (seed >> 28) as u8;
+                }
+                encoder.encode(&noise, &mut data).unwrap();
+                total += data.len();
+            }
+            total
+        };
+        let (low, high) = (bytes(1), bytes(8));
+        assert!(low * 3 < high * 2, "{content:?}: {low} y {high}");
+    }
+}

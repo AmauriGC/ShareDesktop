@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use sharedesktop_control::Reporter;
 use sharedesktop_transport::{HANDSHAKE_TIMEOUT, TransportError, is_allowed};
 
 const MAX_PENDING: usize = 8;
@@ -28,6 +29,7 @@ impl Acceptor {
     /// hueco se libera al volver.
     pub fn start(
         listener: &TcpListener,
+        reporter: &Reporter,
         handle: impl Fn(TcpStream, Instant) + Send + Sync + 'static,
     ) -> Result<Self, TransportError> {
         let addr = listener.local_addr()?;
@@ -37,9 +39,12 @@ impl Acceptor {
         let pending = Arc::new(Pending::default());
         let thread = {
             let (stop, pending) = (Arc::clone(&stop), Arc::clone(&pending));
+            let reporter = reporter.clone();
             std::thread::Builder::new()
                 .name("conexiones".into())
-                .spawn(move || accept_loop(&listener, &stop, &pending, &Arc::new(handle)))?
+                .spawn(move || {
+                    accept_loop(&listener, &reporter, &stop, &pending, &Arc::new(handle))
+                })?
         };
         Ok(Self {
             addr,
@@ -77,6 +82,7 @@ fn check_address(address: IpAddr) -> Result<(), TransportError> {
 
 fn accept_loop<H: Fn(TcpStream, Instant) + Send + Sync + 'static>(
     listener: &TcpListener,
+    reporter: &Reporter,
     stop: &AtomicBool,
     pending: &Arc<Pending>,
     handle: &Arc<H>,
@@ -100,7 +106,7 @@ fn accept_loop<H: Fn(TcpStream, Instant) + Send + Sync + 'static>(
                 continue;
             }
             Err(error) => {
-                eprintln!("No se pudo aceptar una conexión: {error}");
+                reporter.warn(&format!("No se pudo aceptar una conexión: {error}"));
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }

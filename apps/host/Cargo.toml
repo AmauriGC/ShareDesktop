@@ -7,8 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+sharedesktop-control.workspace = true
 sharedesktop-protocol.workspace = true
 sharedesktop-security.workspace = true
+sharedesktop-settings.workspace = true
 sharedesktop-transport.workspace = true
 sharedesktop-video.workspace = true
 

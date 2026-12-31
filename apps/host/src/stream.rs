@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use sharedesktop_control::{Event, NotApplied, QualityChange, Status};
 use sharedesktop_protocol::{DisplayMode, Message, VideoFrame};
 use sharedesktop_security::SecurityError;
 use sharedesktop_transport::{Connection, Notice, TransportError, now_us};
@@ -12,7 +13,10 @@ use sharedesktop_video::{
     VideoError,
 };
 
-use crate::{Options, flow::Flow, keyframes::FrameWeights, pacer::Pacer, stages::Stages};
+use crate::{
+    Options, flow::Flow, keyframes::FrameWeights, pacer::Pacer, pulse::Pulse, quality, refresh_mhz,
+    stages::Stages,
+};
 
 const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// Evita que un receptor que envía avisos sin parar detenga el video.
@@ -52,6 +56,8 @@ pub enum End {
     /// El usuario olvidó el equipo durante la sesión.
     Forgotten,
     Resized,
+    /// Lo pidió quien controla el programa.
+    Stopped,
     Source(SourceError),
 }
 
@@ -81,6 +87,11 @@ pub struct Stream<'a> {
     flow: Flow,
     pacer: Pacer,
     refresh_mhz: u32,
+    /// La mayor frecuencia que admite el receptor.
+    limit_mhz: u32,
+    options: &'a mut Options,
+    /// Solo cuando alguien controla el programa.
+    pulse: Option<Pulse>,
     /// Se está esperando a que el receptor confirme.
     blocked: bool,
     next_look: Instant,
@@ -97,22 +108,20 @@ impl<'a> Stream<'a> {
         source: &'a mut dyn FrameSource,
         prepared: &Prepared,
         mode: DisplayMode,
-        options: &Options,
+        limit_mhz: u32,
+        options: &'a mut Options,
     ) -> Result<Self, VideoError> {
         let (width, height) = (mode.width.into(), mode.height.into());
-        let frames_per_second = mode.refresh_mhz as f32 / 1000.0;
-        let mut encoder = OpenH264Encoder::new(width, height, frames_per_second, options.content)?;
-        if options.diagnostics {
-            encoder = encoder.with_diagnostics()?;
-        }
+        let encoder = make_encoder((width, height), mode.refresh_mhz, options)?;
         let mut black = I420Frame::new(width, height)?;
         black.clear();
         if prepared.unavailable {
-            println!("Sin acceso a la pantalla: se envía negro hasta recuperarla");
+            let message = "Sin acceso a la pantalla: se envía negro hasta recuperarla";
+            options.reporter.say(message);
         }
         Ok(Self {
             source,
-            encoder: Box::new(encoder),
+            encoder,
             data: Vec::new(),
             black,
             blank: prepared.unavailable,
@@ -128,6 +137,12 @@ impl<'a> Stream<'a> {
             flow: Flow::new(options.max_in_flight),
             pacer: Pacer::new(Instant::now(), mode.refresh_mhz),
             refresh_mhz: mode.refresh_mhz,
+            limit_mhz,
+            pulse: options
+                .reporter
+                .is_control()
+                .then(|| Pulse::new(Instant::now())),
+            options,
             blocked: false,
             next_look: Instant::now(),
             omitted_network: 0,
@@ -159,6 +174,13 @@ impl<'a> Stream<'a> {
             if guard.replaced.load(Ordering::Relaxed) {
                 return Ok(End::Replaced);
             }
+            if self.options.controls.is_stopped() {
+                return Ok(End::Stopped);
+            }
+            if let Some(change) = self.options.controls.take_quality() {
+                self.change_quality(change);
+            }
+            self.report();
 
             for _ in 0..MAX_NOTICES_PER_FRAME {
                 let Some(notice) = connection.poll() else {
@@ -201,6 +223,53 @@ impl<'a> Stream<'a> {
         Ok(End::Limit)
     }
 
+    /// Cambia los Mbps y la frecuencia sin desconectar. El primer cuadro del nuevo
+    /// codificador es clave y del mismo tamaño: el receptor sigue sin notarlo.
+    fn change_quality(&mut self, change: QualityChange) {
+        let previous = (self.options.mbps, self.options.hz);
+        let mut rejected = quality::apply(self.options, change);
+        if previous != (self.options.mbps, self.options.hz) {
+            let rate = refresh_mhz(self.limit_mhz, self.options.hz);
+            let size = (self.black.width(), self.black.height());
+            match make_encoder(size, rate, self.options) {
+                Ok(encoder) => {
+                    self.encoder = encoder;
+                    self.refresh_mhz = rate;
+                    self.pacer.set_rate(Instant::now(), rate);
+                    self.resend_as_keyframe();
+                }
+                Err(error) => {
+                    (self.options.mbps, self.options.hz) = previous;
+                    rejected.push(NotApplied {
+                        opcion: "calidad".into(),
+                        motivo: error.to_string(),
+                    });
+                }
+            }
+        }
+        self.options.reporter.event(Event::Quality {
+            mbps: self.options.mbps,
+            hz: Some(self.refresh_mhz / 1000),
+            sin_aplicar: rejected,
+        });
+    }
+
+    /// Cuenta cómo va la sesión, una vez por segundo.
+    fn report(&mut self) {
+        let status = self
+            .pulse
+            .as_mut()
+            .and_then(|pulse| pulse.take(Instant::now()));
+        if let Some(status) = status {
+            self.options.reporter.event(Event::Status(Status {
+                omitidos_codificar: self.omitted_encoding(),
+                omitidos_red: self.omitted_network,
+                etapas: self.stages.medians(),
+                ..status
+            }));
+        }
+    }
+
     fn attend(
         &mut self,
         connection: &mut Connection,
@@ -212,6 +281,9 @@ impl<'a> Stream<'a> {
             Notice::FrameDone(done, at) => {
                 if let Some(delay) = self.flow.confirm(done, at) {
                     self.stages.total.record(micros(delay.total));
+                    if let Some(pulse) = &mut self.pulse {
+                        pulse.confirmed(micros(delay.total));
+                    }
                     self.stages.network.record(micros(delay.network));
                 }
             }
@@ -324,14 +396,18 @@ impl<'a> Stream<'a> {
     fn lose_access(&mut self) {
         self.held = None;
         if self.lost_since.is_none() {
-            println!("Se perdió el acceso a la pantalla; se intentará recuperar");
+            self.options
+                .reporter
+                .say("Se perdió el acceso a la pantalla; se intentará recuperar");
             self.lost_since = Some(Instant::now());
         }
     }
 
     fn recovered(&mut self) {
         if self.lost_since.take().is_some() {
-            println!("Se recuperó el acceso a la pantalla");
+            self.options
+                .reporter
+                .say("Se recuperó el acceso a la pantalla");
         }
     }
 
@@ -417,6 +493,9 @@ impl<'a> Stream<'a> {
         self.omitted_network += self.pacer.skip_lost(Instant::now());
         if let Message::VideoFrame(frame) = message {
             self.weights.record(keyframe, frame.data.len());
+            if let Some(pulse) = &mut self.pulse {
+                pulse.sent(frame.data.len());
+            }
             self.data = frame.data;
         }
         self.flow.sent(self.sequence, start, ready);
@@ -431,6 +510,22 @@ impl<'a> Stream<'a> {
         self.stages.send.record(micros(ready.elapsed()));
         Ok(())
     }
+}
+
+fn make_encoder(
+    (width, height): (usize, usize),
+    refresh_mhz: u32,
+    options: &Options,
+) -> Result<Box<dyn Encoder>, VideoError> {
+    let frames_per_second = refresh_mhz as f32 / 1000.0;
+    let mut encoder = OpenH264Encoder::new(width, height, frames_per_second, options.content)?;
+    if let Some(mbps) = options.mbps {
+        encoder = encoder.with_bitrate(mbps.saturating_mul(1_000_000))?;
+    }
+    if options.diagnostics {
+        encoder = encoder.with_diagnostics()?;
+    }
+    Ok(Box::new(encoder))
 }
 
 fn micros(duration: Duration) -> u64 {

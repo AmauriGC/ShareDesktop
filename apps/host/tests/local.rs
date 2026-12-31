@@ -133,6 +133,7 @@ fn el_receptor_se_despide_mientras_llegan_cuadros() {
     });
     let options = ReceiverOptions {
         duration: Some(Duration::from_millis(500)),
+        ..ReceiverOptions::default()
     };
     let received = run(addr, &store, &options).unwrap();
     let sent = host.join().unwrap().unwrap();

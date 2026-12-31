@@ -63,6 +63,8 @@ Al terminar la sesión, el host resume el retraso y separa lo omitido **por codi
 cargo run --release -p sharedesktop-host --example red_simulada
 ```
 
+`--mbps N` y `--hz 30|60` fijan la calidad del host. `--control` es para que otro programa maneje al host o al receptor; a mano no hace falta.
+
 Las siguientes veces no hace falta `--emparejar`. Los dos programas tienen `--listar-equipos` y `--olvidar HUELLA`. Las claves están en `%LOCALAPPDATA%\ShareDesktop` en Windows y en `~/.local/share/sharedesktop` en Linux: no las copies entre equipos ni las subas al repositorio.
 
 ## Flujo diario

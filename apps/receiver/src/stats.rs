@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use sharedesktop_control::{StageTime, Status};
 use sharedesktop_transport::Histogram;
 
 use crate::sequence::Step;
@@ -72,21 +73,41 @@ impl Window {
         self.times[stage as usize].push(us);
     }
 
-    pub fn report(&mut self, elapsed: Duration) -> String {
+    /// Mediana y percentil 99 del tiempo en el receptor.
+    fn delays(&mut self) -> [Option<u64>; 2] {
         let total = &mut self.times[Stage::Receiver as usize];
         total.sort_unstable();
-        let percentile = |percent: usize| {
+        [50, 99].map(|percent: usize| {
             let rank = (total.len() * percent).div_ceil(100);
             total.get(rank.saturating_sub(1)).copied()
-        };
+        })
+    }
+
+    /// Lo mismo que `report`, para quien controla el programa.
+    pub fn status(&mut self, elapsed: Duration, total: &Total) -> Status {
+        let [median, high] = self.delays().map(|us| Some(us? as f64 / 1000.0));
+        let seconds = elapsed.as_secs_f64().max(f64::EPSILON);
+        Status {
+            cuadros_por_segundo: self.counters.frames as f64 / seconds,
+            mbps: mbps(self.counters.bytes, elapsed),
+            retraso_ms: median,
+            retraso_p99_ms: high,
+            errores: total.counters.gaps + total.counters.decode_errors,
+            etapas: total.medians(),
+            ..Status::default()
+        }
+    }
+
+    pub fn report(&mut self, elapsed: Duration) -> String {
+        let [median, high] = self.delays();
         format!(
             "cuadros {} | saltos {} | errores {} | {:.1} Mbps | en receptor p50 {} | p99 {}",
             self.counters.frames,
             self.counters.gaps,
             self.counters.decode_errors,
             mbps(self.counters.bytes, elapsed),
-            Millis(percentile(50)),
-            Millis(percentile(99)),
+            Millis(median),
+            Millis(high),
         )
     }
 
@@ -144,6 +165,19 @@ impl Total {
             }
             self.last_medians.push_back(median);
         }
+    }
+
+    fn medians(&self) -> Vec<StageTime> {
+        STAGES
+            .iter()
+            .zip(&self.times)
+            .filter_map(|((_, name), times)| {
+                Some(StageTime {
+                    nombre: (*name).into(),
+                    ms: times.percentile(50)? as f64 / 1000.0,
+                })
+            })
+            .collect()
     }
 
     pub fn summary(&self, elapsed: Duration, reason: String) -> Summary {
@@ -310,6 +344,22 @@ mod tests {
             window((1..=100).rev()).report(SECOND),
             "cuadros 100 | saltos 0 | errores 0 | 1.0 Mbps | en receptor p50 0.050 ms | p99 0.099 ms"
         );
+    }
+
+    #[test]
+    fn estado_para_quien_controla() {
+        let mut second = window((1..=100).map(|ms| ms * 1000));
+        let mut total = Total::default();
+        total.add(&second);
+        let status = second.status(SECOND, &total);
+        assert_eq!((status.cuadros_por_segundo, status.mbps), (100.0, 1.0));
+        assert_eq!(
+            (status.retraso_ms, status.retraso_p99_ms),
+            (Some(50.0), Some(99.0))
+        );
+        assert_eq!(status.etapas.len(), 1);
+        let quiet = Window::default().status(Duration::ZERO, &total);
+        assert_eq!((quiet.cuadros_por_segundo, quiet.retraso_ms), (0.0, None));
     }
 
     #[test]

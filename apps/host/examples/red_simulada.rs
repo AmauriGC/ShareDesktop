@@ -66,6 +66,7 @@ fn measure(network: Network, limit: usize, seconds: u64, screen: Option<u32>) {
     });
     let options = ReceiverOptions {
         duration: Some(Duration::from_secs(seconds)),
+        ..ReceiverOptions::default()
     };
     let received = run(proxy, &store, &options).unwrap();
     let sent = host.join().unwrap();

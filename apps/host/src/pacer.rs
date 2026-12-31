@@ -19,6 +19,14 @@ impl Pacer {
         }
     }
 
+    /// Cambia el ritmo desde ahora, sin olvidar lo que ya se omitió.
+    pub fn set_rate(&mut self, now: Instant, refresh_mhz: u32) {
+        *self = Self {
+            omitted: self.omitted,
+            ..Self::new(now, refresh_mhz)
+        };
+    }
+
     pub fn omitted(&self) -> u64 {
         self.omitted
     }
