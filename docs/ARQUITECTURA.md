@@ -72,7 +72,9 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 ### 4. Video: H.264 por hardware
 
 - Sin cuadros B, con ajustes de baja latencia y cuadros clave a petición.
-- PC: FFmpeg como primera implementación, detrás de los traits `Encoder` y `Decoder`.
+- PC, primer paso: OpenH264 por software, detrás de los traits `Encoder` y `Decoder`. Se compila con el proyecto, sin instalar bibliotecas, y funciona igual en el CI de Windows y Linux.
+- PC, después: FFmpeg y la GPU, detrás de los mismos traits.
+- Color: BT.709 de rango limitado en todo el recorrido.
 - Host Windows: Intel Quick Sync (`h264_qsv`) con `async_depth=1` y sin cuadros B. Comparar su latencia con `libx264` en modo `ultrafast` y `zerolatency` antes de fijarlo.
 - Android: `MediaCodec`, con modo de baja latencia desde Android 11 cuando el equipo lo admite.
 - HEVC y AV1 se evalúan después de medir.
@@ -118,6 +120,8 @@ Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y 
 - **GPU**: el codificador disponible depende del modelo. Hace falta alternativa por CPU.
 - **Red**: algunas redes Wi-Fi aíslan a los clientes entre sí.
 - **Android**: requiere activar la depuración USB.
+- **Patentes de H.264**: son independientes de la licencia del código (OpenH264 es BSD-2-Clause). Hay que revisarlas antes de distribuir binarios.
+- **Decodificador en C++**: Rust no protege de un fallo de OpenH264 ante datos dañados. Además, puede reservar memoria según lo que declare el video, antes de que el receptor compruebe el tamaño. Es aceptable en `127.0.0.1`; hay que revisarlo antes de abrir la red local.
 - **Licencias**: [XDisplay](https://github.com/HyntixHQ/XDisplay) hace algo parecido con Rust y EVDI, pero es AGPLv3. Sirve de referencia; copiar su código obligaría a respetar esa licencia.
 
 ## Pendiente de decidir

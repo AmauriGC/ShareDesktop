@@ -8,6 +8,23 @@ git config core.hooksPath .githooks
 
 Esto activa el hook que rechaza coautores, firmas de herramientas y mensajes con formato incorrecto.
 
+### NASM (recomendado)
+
+El códec OpenH264 usa sus rutinas rápidas solo si el programa [`nasm`](https://www.nasm.us) está en el `PATH` **al compilar**. Si falta, compila igual y no avisa, pero codificar tarda unas 5 veces más. No hace falta para ejecutar los programas.
+
+Si instalas NASM después de haber compilado, recompila el códec:
+
+```
+cargo clean -p openh264-sys2
+cargo clean -p openh264-sys2 --release
+```
+
+Para comprobarlo, mide el códec y compara con el Informe de `docs/tareas/002-primera-imagen.md`:
+
+```
+cargo run --release -p sharedesktop-video --example medir_codec
+```
+
 ## Flujo diario
 
 1. Actualiza: `git switch main` y `git pull --ff-only`.
