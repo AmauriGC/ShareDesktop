@@ -241,3 +241,17 @@ Son muestras cortas y con otras páginas que las de la 003, así que no se compa
 - **Mediciones entre las dos laptops**: 60 s con texto y 60 s con animación, con la CPU de cada equipo. Las ejecuta el usuario.
 - Elegir 3, 4 o 6 con los datos del Wi-Fi.
 - Si la red está atascada del todo, el negro o el corte por olvido pueden tardar hasta 5 s más: es el plazo para enviar un mensaje.
+
+### Lectura con la GPU, por Wi-Fi
+
+De Windows a Ubuntu, con la aplicación. Es una lectura puntual de Estado, **no una medición completa**: la casilla de las mediciones sigue vacía.
+
+| Dato | Valor |
+|---|---|
+| Retraso | 42,0 ms |
+| Los más lentos | 52,6 ms |
+| Cuadros por segundo | 58 |
+| Mbps | 3,7 |
+| Omitidos por el equipo / por la red | 89 / 85 |
+
+Medianas por etapa: capturar 2,9 ms, convertir 1,9, codificar 11,4, enviar 0,1 y red 11,8. En ese momento cumple el objetivo de menos de 80 ms.

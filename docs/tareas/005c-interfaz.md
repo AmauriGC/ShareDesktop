@@ -68,7 +68,7 @@ Instaladores, bandeja, inicio con el sistema, búsqueda automática de equipos y
 - [x] Se puede usar entera con teclado.
 - [x] Compila en Windows y en el CI de Linux; fmt, clippy y test sin errores.
 - [x] El usuario la vio y le gusta.
-- [ ] El usuario la usó entre sus dos laptops.
+- [x] El usuario la usó entre sus dos laptops.
 
 ## Informe
 
@@ -177,7 +177,8 @@ No se usó `--red`, no se instaló nada en el equipo ni se capturó el escritori
 
 - Probó la aplicación en Windows y le gusta.
 - Conectó Windows con Ubuntu y se ve bien.
-- **Sin probar**: la aplicación con ventana en Ubuntu. Queda para la 006, y por eso la última casilla sigue vacía.
+- Después usó la aplicación con ventana en las dos laptops, de Windows a Ubuntu por Wi-Fi. Conecta y se ve bien. Con esto la 005c queda completa.
+- Nota algo menos de resolución y calidad en Ubuntu. Se está averiguando aparte.
 
 ### Dudas y sugerencias
 

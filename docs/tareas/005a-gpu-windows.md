@@ -38,7 +38,7 @@ Mismos cuadros para los dos, a 1920x1200, con texto a varias velocidades y anima
 
 ## Criterios de aceptación
 
-- [ ] La GPU codifica y el receptor muestra el video correctamente.
+- [x] La GPU codifica y el receptor muestra el video correctamente.
 - [x] Codificar p99 por debajo de 16,7 ms a 1920x1200 con texto y con animación, o explicación de por qué no.
 - [x] Tabla comparativa con la nitidez del texto.
 - [x] Cada cuadro sale en su misma llamada.
@@ -46,7 +46,7 @@ Mismos cuadros para los dos, a 1920x1200, con texto a varias velocidades y anima
 - [x] Cuadro clave a petición y negro por bloqueo siguen funcionando.
 - [x] Efecto de espaciar los cuadros clave, medido con `red_simulada`.
 - [x] fmt, clippy y test sin errores; compila en Linux.
-- [ ] El usuario confirmó que se ve bien en la otra laptop.
+- [x] El usuario confirmó que se ve bien en la otra laptop.
 
 ## Informe
 
@@ -113,7 +113,7 @@ Mismos cuadros para los dos, a 1920x1200, con texto a varias velocidades y anima
 
 ### Pendientes, dudas e ideas
 
-- Sin marcar: el usuario tiene que ver el video de la GPU en la otra laptop. Las pruebas automáticas ya comprueban la imagen decodificada.
+- Comprobado por el usuario después de integrar: la GPU funciona con la pantalla real y se ve en la otra laptop.
 - Medir con la pantalla real y el navegador abierto: `--codificador cpu` frente a `gpu`, mirando «omitidos por codificar».
 - Idea: probar un QP mínimo de 26 para acercar los Mbps a los de OpenH264, a cambio de algo de nitidez.
 - Idea: capturar sin pasar por la CPU. Con 2,7 ms de CPU por cuadro no parece urgente.
