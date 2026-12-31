@@ -14,7 +14,7 @@ use sharedesktop_settings::{
 };
 use sharedesktop_transport::parse_address;
 
-use crate::photo;
+use crate::{installed, photo};
 
 const PHOTO_FILE: &str = "fondo.jpg";
 /// Mover un control cambia el valor muchas veces: se guarda cuando se queda quieto.
@@ -391,10 +391,11 @@ impl App {
             .find(|peer| peer.fingerprint.to_hex() == fingerprint)
     }
 
-    fn launch(&self, path: &PathBuf) -> Launch {
+    fn launch(&self, path: &PathBuf) -> Result<Launch, String> {
+        installed::check_not_replaced()?;
         let mut launch = Launch::new(path);
         launch.env.clone_from(&self.places.env);
-        launch
+        Ok(launch)
     }
 
     fn share(&mut self, screen: Option<u32>, lan: bool, pair: bool) -> Result<(), String> {
@@ -403,7 +404,7 @@ impl App {
         }
         let image = self.settings.image;
         let mut launch = self
-            .launch(&self.places.host)
+            .launch(&self.places.host)?
             .arg("--mbps")
             .arg(image.mbps().to_string())
             .arg("--hz")
@@ -451,7 +452,7 @@ impl App {
             return Err("ya se está viendo otro equipo; detenlo antes".into());
         }
         let mut launch = self
-            .launch(&self.places.receiver)
+            .launch(&self.places.receiver)?
             .arg("--conectar")
             .arg(&address);
         if pair {

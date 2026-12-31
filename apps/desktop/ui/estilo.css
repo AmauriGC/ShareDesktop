@@ -223,3 +223,9 @@ input.arcoiris::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -4
 .repetida { display: grid; place-items: center; background: var(--opaco); font-family: Figtree, system-ui, sans-serif; }
 .repetida main { display: grid; gap: 12px; padding: 24px; }
 .repetida h1 { font-size: 1.4em; }
+
+/* Avisos de licencia. Sin transparencia: es texto largo. */
+#licencias { width: min(860px, calc(100vw - 32px)); height: calc(100vh - 48px); max-height: none; color: var(--ink); background: var(--opaco); border-color: var(--line); }
+#licencias[open] { display: flex; flex-direction: column; gap: var(--p); }
+#licencias::backdrop { background: rgba(0, 0, 0, .5); }
+#licencias pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); font-family: "JetBrains Mono", monospace; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde_json::Value;
-use sharedesktop::{App, Places, Request, Reservation, Screen, reserve};
+use sharedesktop::{App, Places, Request, Reservation, Screen, licenses, reserve};
 use sharedesktop_host::screen_capture;
 use tauri::{Context, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, ipc::Channel};
 
@@ -57,6 +57,13 @@ fn foto(shared: State<'_, Shared>) -> Result<String, String> {
     shared.lock().app.photo()
 }
 
+/// Los avisos de licencia de todo lo que incluye el programa.
+#[tauri::command(async)]
+fn licencias() -> Result<String, String> {
+    let own = std::env::current_exe().map_err(|error| error.to_string())?;
+    licenses(&own)
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -95,7 +102,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let closing = shared.clone();
     tauri::Builder::default()
         .manage(shared)
-        .invoke_handler(tauri::generate_handler![conectar, pedir, foto])
+        .invoke_handler(tauri::generate_handler![conectar, pedir, foto, licencias])
         .setup(|app| {
             for window in &app.config().app.windows {
                 WebviewWindowBuilder::from_config(app, window)?
