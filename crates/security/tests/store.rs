@@ -127,3 +127,42 @@ fn permisos_separados_y_olvidar() {
     store.forget(&peer.to_string().to_uppercase()).unwrap();
     assert!(!can(CanViewUs) && !can(WeCanView));
 }
+
+/// Clave de ejemplo pública, del RFC 8032 (7.1, prueba 1). No es de ningún equipo.
+const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const PUBLIC_KEY: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+/// Cambiar de biblioteca criptográfica no debe obligar a emparejar de nuevo. Los
+/// archivos tienen el formato que dejaba la primera versión, que usaba `ring`.
+#[test]
+fn una_identidad_y_unos_equipos_ya_guardados_siguen_sirviendo() {
+    let bytes = |hex: &str| -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let dir = folder("guardados");
+    let peer = Store::open(folder("guardados-otro")).unwrap();
+    // Crea la carpeta con sus permisos y un equipo, y luego pone la clave antigua.
+    let peer = peer.identity().fingerprint();
+    Store::open(&dir)
+        .unwrap()
+        .add(peer, "otro", None, Permission::CanViewUs)
+        .unwrap();
+    let mut key = bytes("3051020101300506032b657004220420");
+    key.extend(bytes(SEED));
+    key.extend(bytes("812100"));
+    key.extend(bytes(PUBLIC_KEY));
+    assert_eq!(key.len(), 83);
+    fs::write(dir.join("identidad.key"), &key).unwrap();
+
+    let store = Store::open(&dir).unwrap();
+    // SHA-256 de la clave pública, calculado aparte.
+    assert_eq!(
+        store.identity().fingerprint().to_string(),
+        "06e3-fd8f-da29-bb60"
+    );
+    assert!(store.find(peer, Permission::CanViewUs).unwrap().is_some());
+    assert_eq!(fs::read(dir.join("identidad.key")).unwrap(), key);
+}

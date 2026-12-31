@@ -1,8 +1,8 @@
 use std::{fmt, sync::Arc};
 
-use ring::{digest, rand::SystemRandom, signature::Ed25519KeyPair};
+use aws_lc_rs::{digest, rand::SystemRandom, signature::Ed25519KeyPair};
 use rustls::{
-    crypto::ring::sign::any_eddsa_type,
+    crypto::aws_lc_rs::sign::any_eddsa_type,
     pki_types::{CertificateDer, PrivatePkcs8KeyDer},
     sign::CertifiedKey,
 };

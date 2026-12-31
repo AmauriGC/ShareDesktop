@@ -124,3 +124,19 @@ Resumen del host, primera sesión:
 - Las barras negras laterales con `F11` son correctas: una pantalla es 16:10 y la otra 16:9.
 
 Revisión A2: aprobada para integrar con el CI en verde
+
+## Revisión del cambio a `aws-lc-rs`
+
+Aprobado por lectura. Es el mínimo necesario, quita el aviso silenciado, tiene una prueba con una clave guardada en el formato anterior y el CI está en verde en Windows y Linux. Se integra cuando el usuario confirme que en Ubuntu compila sin instalar nada y que se conecta sin repetir el emparejamiento.
+
+## Alcance final de la parte B
+
+Lo del plan, más lo decidido después de la prueba:
+
+- Límite de cuadros en vuelo, con las tres excepciones ya acordadas: cuadro clave pedido, negro por bloqueo y confirmación de todo cuadro procesado.
+- Probar 3, 4 y 6 cuadros en vuelo.
+- Separar en el resumen lo omitido **por codificar** y **por la red**.
+- Olvidar un equipo corta su sesión en pocos segundos.
+- Avisos de OpenH264 solo en un modo de diagnóstico.
+- Comprobar si el modo pantalla inserta cuadros clave por su cuenta y cuánto pesan.
+- Recomendar con datos si la codificación por GPU debe ir antes que la aplicación gráfica.

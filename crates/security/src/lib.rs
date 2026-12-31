@@ -1,6 +1,6 @@
 //! Identidad de este equipo, equipos conocidos y emparejamiento.
 //!
-//! La criptografía es de crates conocidos: `ring`, `rustls` y `spake2`.
+//! La criptografía es de crates conocidos: `aws-lc-rs`, `rustls` y `spake2`.
 
 mod error;
 mod identity;
