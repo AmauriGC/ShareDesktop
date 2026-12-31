@@ -1,6 +1,6 @@
 # 001 - Protocolo y conexión local
 
-- Estado: pendiente
+- Estado: en revisión
 - Rama: `feat/protocolo-base`
 - Depende de: 000 terminada
 
@@ -51,29 +51,65 @@ Códecs, ventana, TLS, red local, Android y descubrimiento de equipos.
 
 ## Criterios de aceptación
 
-- [ ] Pruebas de ida y vuelta para todos los mensajes.
-- [ ] Pruebas con mensaje truncado, longitud excesiva y tipo desconocido.
-- [ ] Prueba con bytes aleatorios (`proptest`) sin `panic`.
-- [ ] Una versión de protocolo distinta recibe `Reject` con motivo claro.
-- [ ] Prueba de integración: conexión, saludo, 120 cuadros y cierre limpio.
-- [ ] 60 segundos a 60 cuadros por segundo sin saltos de secuencia; anotar p50 y p99 en `--release`.
-- [ ] Si un lado se cierra de golpe, el otro termina con un mensaje entendible.
-- [ ] Regla de descarte corregida en ambos documentos.
-- [ ] fmt, clippy y test sin errores.
+- [x] Pruebas de ida y vuelta para todos los mensajes.
+- [x] Pruebas con mensaje truncado, longitud excesiva y tipo desconocido.
+- [x] Prueba con bytes aleatorios (`proptest`) sin `panic`.
+- [x] Una versión de protocolo distinta recibe `Reject` con motivo claro.
+- [x] Prueba de integración: conexión, saludo, 120 cuadros y cierre limpio.
+- [x] 60 segundos a 60 cuadros por segundo sin saltos de secuencia; anotar p50 y p99 en `--release`.
+- [x] Si un lado se cierra de golpe, el otro termina con un mensaje entendible.
+- [x] Regla de descarte corregida en ambos documentos.
+- [x] fmt, clippy y test sin errores.
 
 ## Informe
 
-_Lo completa el implementador._
-
 ### Qué se hizo
+
+- `protocol`: los ocho mensajes, con límites comprobados antes de reservar memoria y errores propios.
+- `transport`: trait `Transport`, `TcpTransport`, saludo con plazo total de 5 s y `Connection`, que lee en un hilo y escribe solo desde el dueño.
+- `host` y `receiver`: envío a 60 cuadros por segundo, estadísticas cada segundo y `receiver --segundos N` para medir.
+- Ajustes de `001-respuesta.md`: `refresh_mhz`, bytes exactos de `Hello` y `Reject` en una prueba, un solo escritor con canal acotado de 16 avisos, una petición de cuadro clave por salto, búfer de envío reutilizado y latencia 0 si el reloj retrocede.
+- Regla de descarte corregida en `CLAUDE.md` y `docs/ARQUITECTURA.md`, tabla Equipos actualizada y ciclo manual en `docs/tareas/README.md`.
 
 ### Cambios respecto al plan y por qué
 
+- `Connection` no estaba en el plan. Reúne la lógica de hilos y cierre que `host` y `receiver` repetirían.
+- `Welcome` también lleva la versión en formato fijo al inicio, igual que `Hello`.
+- El plazo de 5 s cubre cada mensaje completo, no cada lectura, para que enviar un byte de vez en cuando no retenga la conexión.
+- Quien envía `Bye` espera hasta 2 s a que el otro cierre. Cerrar con datos sin leer puede hacer que el `Bye` se pierda.
+- Los archivos de `tests/` llevan `#![allow(clippy::unwrap_used)]`: `clippy.toml` solo exime las funciones `#[test]`, no sus auxiliares.
+
 ### Complicaciones
+
+Ninguna que afecte al resultado.
 
 ### Verificaciones (comando y resultado)
 
+En Windows 11 con Rust 1.101.0 (MSVC):
+
+- `cargo fmt --check` y `cargo clippy --locked --all-targets -- -D warnings`: sin errores.
+- `cargo test --locked`: 31 pruebas, todas pasan. La de bytes aleatorios usa 2000 casos.
+- 60 s en `--release`, con `sharedesktop-host` y `sharedesktop-receiver --segundos 60`:
+
+| Dato | Resultado |
+|---|---|
+| Cuadros | 3601 enviados y recibidos, 0 omitidos |
+| Saltos de secuencia | 0 |
+| Tasa | 20,5 Mbps |
+| Latencia p50 | 0,168 ms |
+| Latencia p99 | 0,379 ms |
+| Latencia máxima | 0,561 ms |
+
+- La latencia va desde que se genera el cuadro hasta que se recibe entero, dentro del mismo equipo. No incluye captura, códec, red ni pantalla.
+- Cierre de golpe, matando cada proceso: el otro muestra "el otro equipo cerró la conexión sin despedirse". El host sigue y atiende al siguiente receptor.
+- `netstat` muestra el host solo en `127.0.0.1:7420`.
+
 ### Pendientes, dudas e ideas
+
+- **Límite conocido**: TCP y el sistema guardan datos antes de que `send` se bloquee. Con una red lenta se acumularía retraso sin que el host lo note, aunque omita cuadros antes de generarlos. En `127.0.0.1` no afecta. Se resolverá en la fase 2, limitando los cuadros enviados sin confirmar.
+- No se ha probado en Linux: lo comprobará el CI después del push.
+- El host atiende los avisos una vez por cuadro, así que un `Pong` puede tardar hasta 17 ms a 60 Hz. Habrá que tenerlo en cuenta al usar `Ping` y `Pong` para comparar relojes.
+- Ctrl+C cuenta como cierre brusco, como se acordó.
 
 ## Revisión
 
