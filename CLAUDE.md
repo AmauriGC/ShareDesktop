@@ -32,3 +32,7 @@ Aplican a personas y a asistentes de IA. El detalle del flujo está en `CONTRIBU
 - Nada escucha en la red local sin emparejamiento y cifrado. Hasta tenerlos, solo `127.0.0.1`.
 - Todo dato recibido por la red se valida (tamaños y límites) antes de usarlo.
 - No copiar código de otros proyectos sin revisar su licencia.
+
+## Tareas
+
+Antes de implementar una tarea, leer `docs/tareas/README.md` y seguir sus reglas.
