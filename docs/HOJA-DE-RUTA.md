@@ -27,8 +27,8 @@ Al crear una etiqueta `vX.Y.Z`, GitHub Actions compila, prueba, empaqueta y deja
 | Archivo | Para |
 |---|---|
 | `ShareDesktop-X.Y.Z-windows-x64-setup.exe` | Windows 10 y 11 |
-| `sharedesktop_X.Y.Z_amd64.deb` | Ubuntu |
-| `sharedesktop-X.Y.Z-1-x86_64.pkg.tar.zst` y su `PKGBUILD` | Arch |
+| `ShareDesktop-X.Y.Z-ubuntu-amd64.deb` | Ubuntu |
+| `ShareDesktop-X.Y.Z-arch-x86_64.pkg.tar.zst` y su `PKGBUILD` | Arch |
 | `ShareDesktop-X.Y.Z.apk` | Android 13 y 16, un solo archivo para ambos |
 | `SHA256SUMS` | Comprobar las descargas |
 
@@ -47,9 +47,9 @@ Al crear una etiqueta `vX.Y.Z`, GitHub Actions compila, prueba, empaqueta y deja
 | 005b | Núcleo de la aplicación: configuración, temas y control | |
 | 005c | Interfaz gráfica con el diseño aprobado y video suavizado | |
 | 006 | Releases e instaladores de Windows, Ubuntu y Arch | `v0.1.0` |
-| 007 | Monitor virtual en Windows | |
-| 008 | Pantalla de acomodo | `v0.2.0` |
-| 009 | Anfitrión en Ubuntu con GNOME, con acomodo | `v0.3.0` |
+| 007 | Compartir desde Ubuntu con GNOME: copiar o añadir una pantalla | `v0.2.0` |
+| 008 | Monitor virtual en Windows | |
+| 009 | Pantalla de acomodo, en Windows y en GNOME | `v0.3.0` |
 | 010 | Anfitrión en Arch con Wayfire, con acomodo | `v0.4.0` |
 | 011 | Receptor Android y APK | `v0.5.0` |
 | Después | Comodidad y "Más adelante", una función por tarea | |
