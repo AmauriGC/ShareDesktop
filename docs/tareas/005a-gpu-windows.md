@@ -1,6 +1,6 @@
 # 005a - Codificación por GPU en Windows
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/gpu-windows`
 - Depende de: 004 parte B integrada
 
@@ -95,7 +95,7 @@ Mismos cuadros para los dos, a 1920x1200, con texto a varias velocidades y anima
 - **Temporizador de Windows**: el codificador de Intel espera con pausas cortas. Con la precisión normal, el p99 era de 27 ms; pidiendo 1 ms, baja a 12. Solo se pide mientras se comparte y solo afecta a este programa.
 - **Perfiles Main y High**: OpenH264 no entrega la imagen en la misma llamada. Se usa Baseline.
 - **BT.709**: Intel indica el rango limitado, pero no los colores, y rechaza los ajustes para pedirlo. Se corrige el SPS a mano.
-- La integración de la 004 (PR 7) quedó pendiente: el sistema de permisos del asistente no la dejó ejecutar. Esta rama sale de `feat/control-retraso`, no de `main`.
+- La rama salió de `feat/control-retraso`, antes de integrar la 004. Esa tarea (PR 7) ya está en `main`, y esta rama se unió con ella.
 
 ### Verificaciones (comando y resultado)
 
