@@ -70,6 +70,7 @@ pub fn run_windowed(addr: SocketAddr, options: &Options) -> Result<Summary, Tran
     let mut app = App {
         latest,
         stats,
+        same_computer: addr.ip().to_canonical().is_loopback(),
         view: None,
         error: None,
     };
@@ -99,6 +100,8 @@ fn send(proxy: &EventLoopProxy<Event>, event: Event) {
 struct App {
     latest: Arc<Latest>,
     stats: SharedWindow,
+    /// El host es este mismo equipo y podría estar capturando esta ventana.
+    same_computer: bool,
     view: Option<View>,
     error: Option<String>,
 }
@@ -116,7 +119,7 @@ impl ApplicationHandler<Event> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
-            Event::Connected(mode) => match View::new(event_loop, mode) {
+            Event::Connected(mode) => match View::new(event_loop, mode, self.same_computer) {
                 Ok(view) => {
                     view.window.request_redraw();
                     self.view = Some(view);
@@ -172,6 +175,7 @@ impl View {
     fn new(
         event_loop: &ActiveEventLoop,
         mode: DisplayMode,
+        same_computer: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let screen = event_loop
             .primary_monitor()
@@ -183,7 +187,11 @@ impl View {
             event_loop.create_window(
                 Window::default_attributes()
                     .with_title("ShareDesktop")
-                    .with_inner_size(size),
+                    .with_inner_size(size)
+                    // Si no, la pantalla capturada mostraría la propia ventana y se
+                    // repetiría sin fin. Con otro equipo no hace falta, e impediría
+                    // tomar capturas de la ventana. En Linux no tiene efecto.
+                    .with_content_protected(same_computer),
             )?,
         );
         let context = Context::new(Rc::clone(&window))?;

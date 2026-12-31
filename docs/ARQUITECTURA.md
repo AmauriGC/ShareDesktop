@@ -25,8 +25,8 @@ Solo el host necesita un controlador de pantalla. El receptor es una aplicación
 | Equipo | Papel | Datos conocidos |
 |---|---|---|
 | Laptop Windows 11 | Host principal y desarrollo | Intel(R) Graphics integrada, controlador 32.0.101.8132 |
-| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host en la fase 4 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
-| Equipo con Arch | Receptor y desarrollo; host en la fase 4 | Wayfire y GPU, por confirmar |
+| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host desde la tarea 009 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
+| Equipo con Arch | Receptor y desarrollo; host desde la tarea 010 | Wayfire y GPU, por confirmar |
 | Teléfono 1 | Receptor | Android 13 |
 | Teléfono 2 | Receptor | Android 16 |
 
@@ -73,6 +73,7 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 
 - Sin cuadros B, con ajustes de baja latencia y cuadros clave a petición.
 - PC, primer paso: OpenH264 por software, detrás de los traits `Encoder` y `Decoder`. Se compila con el proyecto, sin instalar bibliotecas, y funciona igual en el CI de Windows y Linux.
+- Captura de pantalla: modo pantalla de OpenH264 con hasta 4 hilos. El texto se mantiene estable a cualquier velocidad y ocupa la mitad o menos que con el modo cámara, a cambio de unos 3 dB menos con texto lento. El patrón usa el modo cámara con un hilo. Mediciones en la [tarea 003](tareas/003-captura-windows.md).
 - PC, después: FFmpeg y la GPU, detrás de los mismos traits.
 - Color: BT.709 de rango limitado en todo el recorrido.
 - Host Windows: Intel Quick Sync (`h264_qsv`) con `async_depth=1` y sin cuadros B. Comparar su latencia con `libx264` en modo `ultrafast` y `zerolatency` antes de fijarlo.
@@ -85,13 +86,20 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 
 En la red local: TLS y emparejamiento con código.
 
+### 6. Captura: un trait para todos los sistemas
+
+`ScreenCapture` enumera y abre pantallas, y `FrameSource` entrega imágenes I420 con el puntero dibujado. Viven en `video`, sin tipos de ningún sistema, y sirven tanto para pedir imágenes (Windows) como para recibirlas (PipeWire).
+
+- Windows: [DXGI Desktop Duplication](https://learn.microsoft.com/windows/win32/direct3ddxgi/desktop-dup-api), sin borde ni avisos. Se descartó Windows.Graphics.Capture porque dibuja un borde amarillo y quitarlo exige permiso del usuario.
+- Tras 1 segundo sin acceso, por ejemplo con la sesión bloqueada, se envía negro y se olvida la última imagen.
+
 ## Estructura prevista
 
 ```
 crates/
   protocol/          mensajes y versiones, sin dependencias de plataforma
   transport/         TCP/TLS y túnel adb
-  video/             traits de codificación y decodificación
+  video/             traits de captura, códec e imagen común
   platform-windows/  monitor virtual y captura
   platform-linux/    portal, Hyprland, EVDI
 apps/
@@ -99,19 +107,12 @@ apps/
   receiver/          receptor para Windows y Linux
   android/           app Kotlin + núcleo Rust
 drivers/
-  windows-idd/       controlador propio (fase 5)
+  windows-idd/       controlador propio (más adelante)
 ```
 
 ## Fases
 
-| Fase | Resultado | Terminada cuando |
-|---|---|---|
-| 0 | Reglas y workspace con CI | `main` compila en Windows y Linux |
-| 1 | Protocolo y receptor con video de prueba en `127.0.0.1` | Se ve un patrón a 60 fps y se mide la latencia |
-| 2 | Host Windows a laptop Windows/Linux por red | Se arrastra una ventana a la otra laptop, con TLS y emparejamiento |
-| 3 | Android por USB-C | Los dos teléfonos funcionan a la vez como monitores |
-| 4 | Linux como host | GNOME y Wayfire verificados |
-| 5 | Controlador IddCx propio | Sustituye al externo sin cambiar el host |
+El orden de trabajo, las versiones y la distribución están en la [hoja de ruta](HOJA-DE-RUTA.md).
 
 Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y menos de 80 ms por Wi-Fi.
 
@@ -121,11 +122,11 @@ Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y 
 - **Red**: algunas redes Wi-Fi aíslan a los clientes entre sí.
 - **Android**: requiere activar la depuración USB.
 - **Patentes de H.264**: son independientes de la licencia del código (OpenH264 es BSD-2-Clause). Hay que revisarlas antes de distribuir binarios.
+- **Pantalla visible en el propio equipo**: hasta tener el emparejamiento de la tarea 004, cualquier programa del mismo equipo puede conectarse a `127.0.0.1:7420` y ver la pantalla mientras el host está abierto con `--pantalla`. El host lo avisa al arrancar.
 - **Decodificador en C++**: Rust no protege de un fallo de OpenH264 ante datos dañados. Además, puede reservar memoria según lo que declare el video, antes de que el receptor compruebe el tamaño. Es aceptable en `127.0.0.1`; hay que revisarlo antes de abrir la red local.
 - **Licencias**: [XDisplay](https://github.com/HyntixHQ/XDisplay) hace algo parecido con Rust y EVDI, pero es AGPLv3. Sirve de referencia; copiar su código obligaría a respetar esa licencia.
 
 ## Pendiente de decidir
 
-- Licencia del proyecto.
 - GPU y entorno de escritorio del equipo con Arch.
 - Modelos de los teléfonos.

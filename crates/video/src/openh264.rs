@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use openh264::{
     OpenH264API,
     decoder::{Decoder as RawDecoder, DecoderConfig, Flush},
@@ -13,11 +15,23 @@ use crate::{Decoder, Encoded, Encoder, I420Frame, VideoError, check_size};
 const KEYFRAME_INTERVAL: u32 = 60;
 const BITRATE_720P: u32 = 10_000_000;
 const BITRATE_1080P: u32 = 20_000_000;
+/// Más hilos dejan menos núcleos para el resto y parten la imagen en más porciones.
+const MAX_THREADS: usize = 4;
+/// OpenH264 solo reparte el trabajo si se limita el tamaño de cada porción.
+const MAX_SLICE_BYTES: u32 = 20_000;
 
 impl From<openh264::Error> for VideoError {
     fn from(error: openh264::Error) -> Self {
         Self::Codec(error.to_string())
     }
+}
+
+/// Tipo de imagen para el que se ajusta el codificador.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Content {
+    #[default]
+    Camera,
+    Screen,
 }
 
 /// Codificador por software.
@@ -29,7 +43,30 @@ pub struct OpenH264Encoder {
 }
 
 impl OpenH264Encoder {
-    pub fn new(width: usize, height: usize, frames_per_second: f32) -> Result<Self, VideoError> {
+    /// Elige los hilos según el contenido, con lo medido en el ejemplo
+    /// `comparar_modos`: 4 para la pantalla, o los núcleos que haya si son menos, y
+    /// uno para la cámara, donde con 4 el texto que se mueve rápido pierde nitidez.
+    pub fn new(
+        width: usize,
+        height: usize,
+        frames_per_second: f32,
+        content: Content,
+    ) -> Result<Self, VideoError> {
+        let threads = match content {
+            Content::Camera => 1,
+            Content::Screen => std::thread::available_parallelism().map_or(1, NonZeroUsize::get),
+        };
+        Self::with_threads(width, height, frames_per_second, content, threads)
+    }
+
+    /// Como `new`, con un número de hilos entre 1 y 4. Sirve para comparar.
+    pub fn with_threads(
+        width: usize,
+        height: usize,
+        frames_per_second: f32,
+        content: Content,
+        threads: usize,
+    ) -> Result<Self, VideoError> {
         check_size(width, height)?;
         let bitrate = if width * height > 1280 * 720 {
             BITRATE_1080P
@@ -37,17 +74,26 @@ impl OpenH264Encoder {
             BITRATE_720P
         };
         // El perfil Baseline no tiene cuadros B, que obligarían a retener imágenes.
-        let config = EncoderConfig::new()
-            .usage_type(UsageType::CameraVideoRealTime)
+        let threads = threads.clamp(1, MAX_THREADS) as u16;
+        let mut config = EncoderConfig::new()
+            .usage_type(match content {
+                Content::Camera => UsageType::CameraVideoRealTime,
+                Content::Screen => UsageType::ScreenContentRealTime,
+            })
             .profile(Profile::Baseline)
             .rate_control_mode(RateControlMode::Bitrate)
             .bitrate(BitRate::from_bps(bitrate))
             .max_frame_rate(FrameRate::from_hz(frames_per_second))
             .intra_frame_period(IntraFramePeriod::from_num_frames(KEYFRAME_INTERVAL))
             .skip_frames(false)
-            // Si no, inserta cuadros clave por su cuenta, que pesan mucho más.
+            // Si no, inserta cuadros clave por su cuenta, que pesan mucho más. El modo
+            // pantalla la activa de todos modos: ahí solo ocurre si cambia casi todo.
             .scene_change_detect(false)
+            .num_threads(threads)
             .vui(VuiConfig::bt709());
+        if threads > 1 {
+            config = config.max_slice_len(MAX_SLICE_BYTES);
+        }
         Ok(Self {
             raw: RawEncoder::with_api_config(OpenH264API::from_source(), config)?,
             size: (width, height),

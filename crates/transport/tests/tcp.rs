@@ -33,7 +33,7 @@ fn saludo_correcto() {
         let mut client = TcpTransport::new(client).unwrap();
         client_handshake(&mut client, "prueba".into(), MODE)
     });
-    let (hello, _) = server_handshake(&mut server, |hello| hello.mode).unwrap();
+    let (hello, _) = server_handshake(&mut server, |hello| Ok(hello.mode)).unwrap();
     assert_eq!(hello.name, "prueba");
     assert_eq!(client.join().unwrap().unwrap(), MODE);
 }
@@ -43,7 +43,7 @@ fn version_distinta_recibe_reject_con_motivo() {
     let (mut client, mut server) = pair();
     // Hello de la versión 3, con un contenido que la versión 2 no entiende.
     client.write_all(&[1, 0, 0, 0, 4, 0, 3, 255, 255]).unwrap();
-    let result = server_handshake(&mut server, |hello| hello.mode);
+    let result = server_handshake(&mut server, |hello| Ok(hello.mode));
     assert!(matches!(
         result,
         Err(TransportError::Protocol(ProtocolError::UnsupportedVersion(
@@ -92,7 +92,7 @@ fn saludo_lento_se_corta_en_el_plazo_total() {
         }
     });
     let start = Instant::now();
-    let result = server_handshake(&mut server, |hello| hello.mode);
+    let result = server_handshake(&mut server, |hello| Ok(hello.mode));
     assert!(matches!(result, Err(TransportError::Timeout)), "{result:?}");
     assert!(start.elapsed() >= HANDSHAKE_TIMEOUT - Duration::from_millis(100));
     assert!(start.elapsed() < HANDSHAKE_TIMEOUT + Duration::from_secs(2));
