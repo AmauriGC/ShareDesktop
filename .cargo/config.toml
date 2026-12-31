@@ -1,0 +1,4 @@
+# El programa lleva dentro la biblioteca de C++ de Microsoft: no todos los equipos
+# tienen `vcruntime140.dll`. También al desarrollar, para probar lo mismo que se reparte.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
