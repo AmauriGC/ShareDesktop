@@ -139,6 +139,7 @@ window.__TAURI__ = { core: {
   Channel: class {},
   invoke: async (nombre, { orden } = {}) => {
     if (nombre === 'foto') return dibujarFoto(opciones.get('foto') || 'oscura');
+    if (nombre === 'licencias') return Array.from({ length: 400 }, (_, i) => `Línea ${i + 1} <b>de ejemplo</b>`).join('\n');
     if (nombre === 'pedir') { (window.pedidos ||= []).push(orden); if (orden.pide === 'base') vista.tema = temas[`${orden.base}-color`]; }
     return structuredClone(vista);
   },

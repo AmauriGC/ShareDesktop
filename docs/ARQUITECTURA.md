@@ -116,8 +116,17 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 
 - HTML, CSS y JavaScript sin herramientas de compilación, incluidos en el programa. Usa WebView2 en Windows y WebKitGTK en Linux.
 - La página solo muestra un estado y pide cambios. Las reglas y los límites están en Rust (`apps/desktop/src/app.rs`), que no sabe de ventanas y se prueba con los programas reales.
-- La página puede hacer tres cosas: recibir el estado, pedir un cambio y leer la imagen de fondo. No tiene acceso a archivos, a programas ni a Internet, y lo que viene de fuera se inserta como texto.
+- La página puede hacer cuatro cosas: recibir el estado, pedir un cambio, leer la imagen de fondo y leer los avisos de licencia. No tiene acceso a archivos, a programas ni a Internet, y lo que viene de fuera se inserta como texto.
 - **Excepción**: los colores de los paneles sobre una imagen se calculan en la página (`ui/cristal.js`), porque es la única que la abre. Mide lo claro y lo oscuro que tiene y baja la transparencia hasta que el texto llegue a 4,5:1. Con un fondo de color, el límite sigue en `view.rs`.
+
+### 9. Instaladores: se crean y se prueban en GitHub
+
+- Windows usa Inno Setup y va en `%LOCALAPPDATA%\Programs\ShareDesktop`. El empaquetador de Tauri instalaría en `%LOCALAPPDATA%\ShareDesktop`, donde están las claves. Ubuntu usa `dpkg-deb` y Arch, un `PKGBUILD`.
+- En Windows la biblioteca de C++ de Microsoft va dentro de los programas (`.cargo/config.toml`): no todos los equipos tienen `vcruntime140.dll`.
+- Cada paquete se instala, se usa, se actualiza y se desinstala antes de llegar al borrador. NASM se comprueba buscando su código dentro de los programas instalados.
+- Los paquetes pasan cifrados de un trabajo a otro, porque los artefactos de un repositorio público los puede bajar cualquiera con cuenta. Solo el trabajo que crea el borrador puede escribir.
+- En Windows el instalador no sigue si la aplicación está abierta. En Linux el paquete se cambia igual, y la aplicación abierta pide reiniciarse antes de lanzar programas de otra versión.
+- **Nada se publica solo.** El flujo deja un borrador y publicarlo lo decide el usuario.
 
 ## Estructura prevista
 
@@ -136,6 +145,7 @@ apps/
   host/              programa del equipo principal
   receiver/          receptor para Windows y Linux
   android/           app Kotlin + núcleo Rust
+empaquetado/         instaladores, avisos de licencia y sus pruebas
 drivers/
   windows-idd/       controlador propio (más adelante)
 ```

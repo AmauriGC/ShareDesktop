@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ShareDesktop
+Comment=Comparte tu pantalla o usa este equipo como pantalla
+Exec=sharedesktop
+Icon=sharedesktop
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=pantalla;monitor;compartir;escritorio;

@@ -403,6 +403,17 @@ async function abrirFoto(e) {
 
 /* Ajustes */
 
+/** Va fuera de `pintar`: el texto es largo y no cambia. */
+async function abrirLicencias() {
+  try {
+    $('licencias-texto').textContent = await invoke('licencias');
+    $('licencias').showModal();
+    $('licencias-texto').scrollTop = 0;
+  } catch (error) {
+    poner({ errores: [mayuscula(String(error))] });
+  }
+}
+
 function ajustes() {
   return [
     titulo('sliders', 'Ajustes'),
@@ -415,6 +426,7 @@ function ajustes() {
       h('p', null, 'Lo nuevo llega aquí apagado. Si algo falla, se desactiva sin afectar al resto.'),
       funciones('pruebas').map(filaFuncion))),
     h('p', null, `ShareDesktop ${v.version}. Letras Figtree, Atkinson Hyperlegible, Space Grotesk y JetBrains Mono, con licencia SIL Open Font 1.1.`),
+    h('div', { clase: 'seg' }, boton('Licencias', 'layers', abrirLicencias)),
   ];
 }
 
@@ -545,6 +557,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (ui.panel || ui.olvidar)) poner({ panel: null, olvidar: null });
 });
 
+$('licencias-cerrar').addEventListener('click', () => $('licencias').close());
 $('contenido').addEventListener('scroll', () => cerrarCapa(false));
 
 const canal = new Channel();
