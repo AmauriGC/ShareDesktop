@@ -137,3 +137,22 @@ cargo test
 ## Versiones
 
 Se etiquetan desde `main` con SemVer: `v0.1.0`. Una corrección urgente se hace en `main` y se publica una etiqueta nueva.
+
+El número está solo en `Cargo.toml`. Si la etiqueta no coincide, el flujo falla.
+
+## Instaladores
+
+El flujo [Paquetes](.github/workflows/paquetes.yml) los crea y los prueba. No hace falta instalar ninguna herramienta.
+
+- **A mano**, desde Actions o con `gh workflow run paquetes.yml`: deja un borrador titulado "Prueba".
+- **Con una etiqueta `v*`**: deja el borrador de esa versión, con su procedencia firmada. Esa firma queda en un registro público que no se puede borrar.
+
+Nunca publica. Los borradores solo los ve quien puede escribir en el repositorio.
+
+Necesita el secreto `CLAVE_PAQUETES`, que cifra los paquetes mientras pasan de un trabajo a otro. Se puede cambiar cuando no haya ninguna ejecución en marcha, sin que aparezca en la terminal:
+
+```
+openssl rand -hex 32 | tr -d '\n' | gh secret set CLAVE_PAQUETES
+```
+
+Si se agrega una dependencia con una licencia nueva, el flujo falla hasta aceptarla en `empaquetado/licencias/about.toml`.

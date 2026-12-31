@@ -22,7 +22,7 @@ El receptor no sabe ni le importa qué sistema usa el anfitrión: solo ve el pro
 
 ## Descargas
 
-Se publican en GitHub Releases al crear una etiqueta `vX.Y.Z`. GitHub Actions compila, prueba, empaqueta y adjunta los archivos.
+Al crear una etiqueta `vX.Y.Z`, GitHub Actions compila, prueba, empaqueta y deja los archivos en un **borrador** de GitHub Releases. Publicarlo es un paso aparte, a mano.
 
 | Archivo | Para |
 |---|---|
@@ -70,6 +70,8 @@ Cisco cubre las regalías solo de los binarios de OpenH264 que distribuye Cisco,
 2. Usar los códecs del sistema o de la GPU: Media Foundation en Windows, VA-API en Linux y `MediaCodec` en Android.
 
 El host en Windows ya usa la segunda opción cuando hay GPU (tarea 005a). OpenH264 sigue como alternativa y como decodificador del receptor, así que el problema no desaparece.
+
+**Decidido por el usuario**: la opción 1, en una tarea propia y antes de publicar, conservando la GPU en Windows. Las opciones comparadas están en `docs/tareas/006-plan.md`.
 
 Compilar en casa para desarrollar puede seguir igual.
 
