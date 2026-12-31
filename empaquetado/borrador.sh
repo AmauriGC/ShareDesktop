@@ -22,12 +22,27 @@ deshacer() {
 }
 trap deshacer ERR
 
+# Lo que se lee en la página en vez del nombre del archivo.
+etiqueta_visible() {
+  case $1 in
+    *-windows-x64-setup.exe) echo 'Windows 10 y 11 (instalador)' ;;
+    *-ubuntu-amd64.deb) echo 'Ubuntu 22.04 o posterior' ;;
+    *-arch-x86_64.pkg.tar.zst) echo 'Arch Linux (experimental)' ;;
+    PKGBUILD) echo 'Arch Linux: receta para compilarlo' ;;
+    LICENCIAS.txt) echo 'Licencias' ;;
+    SHA256SUMS) echo 'Sumas de comprobación' ;;
+    *) echo "No se sabe para qué es $1" >&2; return 1 ;;
+  esac
+}
+
 for archivo in "$carpeta"/*; do
   nombre=$(basename "$archivo")
+  visible=$(etiqueta_visible "$nombre")
   estado=$(gh api --method POST -H 'Content-Type: application/octet-stream' --input "$archivo" \
-    "https://uploads.github.com/$api/$id/assets?name=$nombre" --jq .state)
-  [ "$estado" = uploaded ]
-  echo "Subido: $nombre"
+    "https://uploads.github.com/$api/$id/assets?name=$nombre&label=$(jq -rn --arg t "$visible" '$t | @uri')" \
+    --jq '.state + " " + .name + " " + .label')
+  [ "$estado" = "uploaded $nombre $visible" ]
+  echo "Subido: $nombre ($visible)"
 done
 [ "$(gh api "$api/$id" --jq '.assets | length')" = "$(find "$carpeta" -type f | wc -l)" ]
 [ "$(gh api "$api/$id" --jq .draft)" = true ]

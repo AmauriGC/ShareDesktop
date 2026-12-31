@@ -1,6 +1,6 @@
 # 006 - Instaladores
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/instaladores`
 - Depende de: 005c, integrada
 
@@ -38,7 +38,7 @@ Publicar el release, actualización automática, firma de código de Windows, AP
 
 ## Criterios de aceptación
 
-- [ ] El flujo deja en un borrador los paquetes de los tres sistemas y sus sumas.
+- [x] El flujo deja en un borrador los paquetes de los tres sistemas y sus sumas.
 - [ ] Un fallo en cualquier sistema impide crear o completar el borrador.
 - [x] En el flujo, cada paquete se instala, sus programas responden y se desinstala.
 - [x] El host de cada paquete codifica con las rutinas rápidas de NASM.
@@ -63,7 +63,34 @@ PR 11. El usuario autorizó integrarlo antes de instalar, porque GitHub solo dej
 - `README.md` para quien solo quiere usarlo.
 - Pruebas del usuario anotadas en la 004, 005a y 005c.
 
+### Revisión, ronda 1
+
+Rama `fix/instaladores-claros`. El usuario instaló el borrador "Prueba 6" en Windows y en Ubuntu, y las dos aplicaciones se conectan.
+
+| Pedido | Qué se hizo |
+|---|---|
+| Nombres claros | `…-windows-x64-setup.exe`, `…-ubuntu-amd64.deb` y `…-arch-x86_64.pkg.tar.zst`, con una etiqueta visible en cada archivo. Uno sin etiqueta conocida hace fallar el borrador |
+| No ofrecer lo que no existe | En Linux, el botón de Inicio dice "Probar la conexión", no se elige qué compartir y Pantallas dice que llega en la próxima versión |
+| Título de la ventana | "Imagen de prueba de EQUIPO" o "Pantalla de EQUIPO" |
+| Icono | El de ShareDesktop en Windows y X11. En Wayland sale del acceso instalado en el menú, así que sin instalar sigue el genérico |
+| Dirección | En Inicio solo aparece el nombre, también al conectar. La dirección sale al pasar por encima de "Conectar" o al llegar con el teclado |
+
+- **El protocolo sí lo distingue, sin cambiar de versión**: el host anuncia `imagen-de-prueba` en la lista de funciones de `Welcome`, y quien no la conoce la ignora. Un host de "Prueba 6" no la anuncia: su imagen de prueba se titularía "Pantalla de…".
+- `png` pasa a ser dependencia directa del receptor, para leer el icono. Ya estaba en `Cargo.lock` por Tauri. MIT o Apache-2.0.
+- Los paquetes de Linux comprueban en el flujo el título de la ventana y el nombre con el que Wayland y X11 la relacionan con su icono.
+
+Criterios que siguen sin marcar:
+
+- **Un fallo impide el borrador**: el trabajo depende de todos los demás, pero ningún fallo ha ocurrido en una ejecución que fuera a crearlo.
+- **Compartir entre las dos**: consta que se instalaron y se conectan, y que Ubuntu envió la imagen de prueba. No consta si con lo instalado se vio en Ubuntu el escritorio de Windows. Ubuntu no comparte el suyo hasta la 007.
+
+Arch queda sin probar en un equipo real.
+
+Idea: la aplicación sigue diciendo "Viendo la pantalla de EQUIPO" con la imagen de prueba. Para distinguirlo ahí hay que añadir un dato a los eventos del receptor.
+
 ### Tamaño de cada archivo
+
+Medidos en "Prueba 6", con los nombres de entonces.
 
 | Archivo | Tamaño |
 |---|---|
@@ -113,8 +140,6 @@ En el flujo, con cada paquete:
 | Desinstalar: no queda nada instalado y los datos siguen | Sí | Sí | Sí |
 
 La "versión anterior" es el mismo contenido con el número 0.0.1, porque no hay ninguna publicada. Las máquinas de GitHub no tienen GPU: ahí se usó OpenH264. En Linux las ventanas se abrieron con X11.
-
-Al escribir esto faltan los dos primeros criterios: el borrador solo se puede crear desde `main`.
 
 ### Sin probar
 

@@ -156,7 +156,8 @@ fn el_receptor_se_cierra_de_golpe() {
         )
     });
     let mut client = connect(addr, &store);
-    client_handshake(&mut client, "prueba".into(), MODE).unwrap();
+    let accepted = client_handshake(&mut client, "prueba".into(), MODE).unwrap();
+    assert!(accepted.is_test_image);
     client.recv().unwrap();
     drop(client);
 

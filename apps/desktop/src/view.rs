@@ -44,6 +44,8 @@ impl App {
                         .map(|_| image(&self.settings.image_for(&fingerprint))),
                 })
             }).collect::<Vec<_>>(),
+            // La imagen de prueba se puede enviar siempre.
+            "comparte_escritorio": System::current() == System::Windows,
             "pantallas": self.screens.iter().map(|screen| json!({
                 "numero": screen.number,
                 "nombre": screen.name,
@@ -129,6 +131,7 @@ fn sharing(sharing: &Sharing) -> Value {
 fn viewing(viewing: &Viewing) -> Value {
     json!({
         "direccion": viewing.address,
+        "nombre": viewing.name,
         "emparejando": viewing.is_pairing,
         "falta_codigo": viewing.needs_code,
         "equipo": viewing.peer.as_ref().map(connected),

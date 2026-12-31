@@ -39,7 +39,8 @@ compilado=$obra/src/sharedesktop/target/release
 objeto=$(find "$compilado/build" -name satd_sad.o | head -n 1)
 [ -n "$objeto" ] || { echo "OpenH264 se compiló sin NASM" >&2; exit 1; }
 
-final=sharedesktop-$nombre-1-x86_64.pkg.tar.zst
-cp "$obra/$final" /salida/
+# `makepkg` impone su nombre; el que se reparte dice para qué sistema es.
+final=ShareDesktop-$version-arch-x86_64.pkg.tar.zst
+cp "$obra/sharedesktop-$nombre-1-x86_64.pkg.tar.zst" "/salida/$final"
 bash /repo/empaquetado/linux/probar.sh arch "$obra/anterior/sharedesktop-0.0.1-1-x86_64.pkg.tar.zst" \
   "/salida/$final" "$compilado/examples/probar_paquete" "$objeto"
