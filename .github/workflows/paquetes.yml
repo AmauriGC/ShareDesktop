@@ -7,6 +7,8 @@ name: Paquetes
 on:
   push:
     tags: ["v*"]
+    # Temporal: se quita antes de integrar.
+    branches: [fix/instaladores-claros]
   workflow_dispatch:
 
 permissions:
@@ -193,9 +195,9 @@ jobs:
           mkdir salida
           # Para probar la actualización: lo mismo con otro número.
           bash empaquetado/linux/deb.sh 0.0.1 target/release licencias/LICENCIAS.txt salida/anterior.deb
-          bash empaquetado/linux/deb.sh "$VERSION" target/release licencias/LICENCIAS.txt "salida/sharedesktop_${VERSION}_amd64.deb"
-          dpkg-deb --info "salida/sharedesktop_${VERSION}_amd64.deb"
-          dpkg-deb --contents "salida/sharedesktop_${VERSION}_amd64.deb"
+          bash empaquetado/linux/deb.sh "$VERSION" target/release licencias/LICENCIAS.txt "salida/ShareDesktop-$VERSION-ubuntu-amd64.deb"
+          dpkg-deb --info "salida/ShareDesktop-$VERSION-ubuntu-amd64.deb"
+          dpkg-deb --contents "salida/ShareDesktop-$VERSION-ubuntu-amd64.deb"
       - name: Instalar, probar, actualizar y desinstalar en cada versión
         run: |
           objeto=$(find target/release/build -name satd_sad.o | head -n 1)
@@ -204,7 +206,7 @@ jobs:
             echo "::group::Ubuntu $ubuntu"
             docker run --rm --shm-size=1g -v "$PWD:/repo:ro" -w /repo "ubuntu:$ubuntu" \
               bash empaquetado/linux/probar.sh deb /repo/salida/anterior.deb \
-              "/repo/salida/sharedesktop_${VERSION}_amd64.deb" \
+              "/repo/salida/ShareDesktop-$VERSION-ubuntu-amd64.deb" \
               /repo/target/release/examples/probar_paquete "/repo/$objeto"
             echo "::endgroup::"
           done
@@ -213,7 +215,7 @@ jobs:
         env:
           CLAVE_PAQUETES: ${{ secrets.CLAVE_PAQUETES }}
         run: |
-          nombre=sharedesktop_${VERSION}_amd64.deb
+          nombre=ShareDesktop-$VERSION-ubuntu-amd64.deb
           cd salida
           suma=$(sha256sum "$nombre" | cut -d' ' -f1)
           echo "suma=$suma" >> "$GITHUB_OUTPUT"
@@ -257,7 +259,7 @@ jobs:
         env:
           CLAVE_PAQUETES: ${{ secrets.CLAVE_PAQUETES }}
         run: |
-          nombre=sharedesktop-${VERSION//-/}-1-x86_64.pkg.tar.zst
+          nombre=ShareDesktop-$VERSION-arch-x86_64.pkg.tar.zst
           cd salida
           suma=$(sha256sum "$nombre" | cut -d' ' -f1)
           echo "suma=$suma" >> "$GITHUB_OUTPUT"
@@ -315,8 +317,8 @@ jobs:
           cd archivos
           {
             echo "$SUMA_WINDOWS  ShareDesktop-$VERSION-windows-x64-setup.exe"
-            echo "$SUMA_UBUNTU  sharedesktop_${VERSION}_amd64.deb"
-            echo "$SUMA_ARCH  sharedesktop-${VERSION//-/}-1-x86_64.pkg.tar.zst"
+            echo "$SUMA_UBUNTU  ShareDesktop-$VERSION-ubuntu-amd64.deb"
+            echo "$SUMA_ARCH  ShareDesktop-$VERSION-arch-x86_64.pkg.tar.zst"
             echo "$SUMA_PKGBUILD  PKGBUILD"
           } > SHA256SUMS
           sha256sum --check --strict SHA256SUMS

@@ -32,20 +32,20 @@ La primera vez que compartas en tu red, Windows preguntará por el cortafuegos. 
 
 ### Ubuntu 22.04 o posterior
 
-Descarga `sharedesktop_…_amd64.deb` y, en la carpeta donde quedó:
+Descarga `ShareDesktop-…-ubuntu-amd64.deb` y, en la carpeta donde quedó:
 
 ```
-sudo apt install ./sharedesktop_*_amd64.deb
+sudo apt install ./ShareDesktop-*-ubuntu-amd64.deb
 ```
 
 También se puede abrir el archivo con el Centro de aplicaciones. Después, ShareDesktop aparece en el menú de aplicaciones.
 
 ### Arch
 
-Descarga `sharedesktop-…-x86_64.pkg.tar.zst` y:
+Descarga `ShareDesktop-…-arch-x86_64.pkg.tar.zst` y:
 
 ```
-sudo pacman -U ./sharedesktop-*-x86_64.pkg.tar.zst
+sudo pacman -U ./ShareDesktop-*-arch-x86_64.pkg.tar.zst
 ```
 
 Si no abre porque tus bibliotecas son más nuevas, usa el `PKGBUILD` con `makepkg -si`.
@@ -61,7 +61,7 @@ Compara el resultado con la línea de `SHA256SUMS`:
 
 Los dos deben estar en la misma red. Solo se hace una vez.
 
-1. En el que comparte: **Inicio**, **Compartir mi escritorio**, elige la pantalla y **Mi red**, y pulsa **Empezar y emparejar otro equipo**. Aparecen una dirección y un código de 6 dígitos.
+1. En el que comparte: **Inicio**, **Compartir mi escritorio**, elige la pantalla y **Mi red**, y pulsa **Empezar y emparejar otro equipo**. Aparecen una dirección y un código de 6 dígitos. En Ubuntu y Arch el botón es **Probar la conexión** y envía una imagen de prueba.
 2. En el otro: **Inicio**, **Usar como pantalla**, escribe la dirección y después el código.
 
 El código dura 2 minutos. Las siguientes veces basta con elegir el equipo en la lista. Para dejar de confiar en uno, olvídalo en esa misma lista.

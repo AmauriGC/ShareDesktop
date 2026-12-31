@@ -71,7 +71,17 @@ paso "Ventanas"
 instalar $herramientas
 cat > /tmp/ventanas.sh <<'FIN'
 set -euo pipefail
-"$1" reconectar /usr/bin "$2" --ventana
+"$1" reconectar /usr/bin "$2" --ventana &
+prueba=$!
+titulo='"Imagen de prueba de .*": ("sharedesktop" "sharedesktop")'
+visto=
+while kill -0 "$prueba" 2> /dev/null; do
+  if xwininfo -root -tree 2> /dev/null | grep -q "$titulo"; then visto=si; fi
+  sleep 0.2
+done
+wait "$prueba"
+[ -n "$visto" ] || { echo "La ventana del receptor no dice que es una imagen de prueba" >&2; exit 1; }
+echo "La ventana del receptor dice qué muestra"
 sharedesktop &
 aplicacion=$!
 for _ in $(seq 60); do
