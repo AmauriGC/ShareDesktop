@@ -60,6 +60,10 @@ impl App {
             "mbps": [MBPS_RANGE.start(), MBPS_RANGE.end()],
             "frecuencias": HZ_OPTIONS,
             "resoluciones": Resolution::OPTIONS,
+            "gpu": {
+                "activa": self.settings.gpu,
+                "existe": System::current() == System::Windows,
+            },
             "pantalla_completa": self.settings.fullscreen,
             "funciones": FEATURES.iter().map(|feature| {
                 let mut value = json!(feature);
@@ -112,6 +116,11 @@ fn sharing(sharing: &Sharing) -> Value {
             "segundos": code.expires.saturating_duration_since(Instant::now()).as_secs(),
         })),
         "equipo": sharing.peer.as_ref().map(connected),
+        "codificador": sharing.encoder.as_ref().map(|encoder| json!({
+            "nombre": encoder.name,
+            "gpu": encoder.is_gpu,
+            "motivo": encoder.reason,
+        })),
         "estado": sharing.status.as_ref().map(status),
     })
 }

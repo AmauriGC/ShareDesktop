@@ -10,11 +10,13 @@ use std::{
 };
 
 use serde_json::Value;
-use sharedesktop::{App, Places, Request, Screen};
+use sharedesktop::{App, Places, Request, Reservation, Screen, reserve};
 use sharedesktop_host::screen_capture;
-use tauri::{RunEvent, State, Url, WebviewWindowBuilder, ipc::Channel};
+use tauri::{Context, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, ipc::Channel};
 
 const TICK: Duration = Duration::from_millis(200);
+/// Lo que dura el aviso de que ya estaba abierta.
+const REPEATED_NOTICE: Duration = Duration::from_secs(8);
 
 /// La aplicación y las páginas que quieren enterarse de sus cambios.
 #[derive(Clone)]
@@ -66,8 +68,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    let places = places()?;
+    // Se conserva hasta el final: soltarla permitiría abrir otra.
+    let _only = match reserve(&places.settings) {
+        Reservation::Taken => return say_already_open(),
+        Reservation::Free(file) => file,
+    };
     let shared = Shared(Arc::new(Mutex::new(Inner {
-        app: App::new(places()?, list_screens),
+        app: App::new(places, list_screens),
         pages: Vec::new(),
     })));
     let ticking = shared.clone();
@@ -96,13 +104,40 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())?
+        .build(context())?
         .run(move |_, event| {
             // Sin bandeja no puede quedar nada compartiendo en segundo plano.
             if matches!(event, RunEvent::Exit) {
                 closing.lock().app.close();
             }
         });
+    Ok(())
+}
+
+/// La configuración y la página, incluidas en el programa.
+fn context() -> Context {
+    tauri::generate_context!()
+}
+
+/// Una ventana pequeña con el aviso, que se cierra sola. No toca los datos.
+fn say_already_open() -> Result<(), Box<dyn Error>> {
+    tauri::Builder::default()
+        .setup(|app| {
+            WebviewWindowBuilder::new(app, "repetida", WebviewUrl::App("repetida.html".into()))
+                .title("ShareDesktop")
+                .inner_size(460.0, 220.0)
+                .resizable(false)
+                .center()
+                .on_navigation(is_own_page)
+                .build()?;
+            let handle = app.handle().clone();
+            thread::Builder::new().name("aviso".into()).spawn(move || {
+                thread::sleep(REPEATED_NOTICE);
+                handle.exit(0);
+            })?;
+            Ok(())
+        })
+        .run(context())?;
     Ok(())
 }
 

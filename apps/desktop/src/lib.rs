@@ -3,6 +3,8 @@
 
 mod app;
 mod photo;
+mod single;
 mod view;
 
 pub use app::{App, Places, Request, Screen};
+pub use single::{Reservation, reserve};

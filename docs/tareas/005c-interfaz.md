@@ -72,7 +72,7 @@ Instaladores, bandeja, inicio con el sistema, búsqueda automática de equipos y
 
 ## Informe
 
-En `feat/interfaz`, que sale de `feat/nucleo-app`. No incluye la 005a.
+En `feat/interfaz`, ya unida con `main`, que incluye la 005a y la 005b.
 
 ### Cómo abrirla
 
@@ -91,12 +91,18 @@ El host y el receptor deben estar en la misma carpeta que la aplicación. Ese co
 - **Video**: la imagen se suaviza al reducir y al ampliar, y la ventana ocupa como mucho el 90 % del ancho y el 85 % del alto.
 - Ctrl+Alt+0 restablece la apariencia, por si un tema deja la aplicación ilegible.
 
+### Cambios pedidos en `005b-respuesta.md`
+
+- **GPU**: es una opción de Imagen para todos los equipos, activada al inicio. Activada usa `auto` y desactivada, `cpu`. Se aplica al empezar a compartir, y la nota lo dice. En Linux aparece desactivada, con su motivo.
+- **Estado** muestra con qué se comprime y, si no es la GPU, por qué.
+- **Abrir dos veces** con los mismos datos: la segunda muestra un aviso y se cierra sola a los 8 segundos, sin tocar la configuración. No necesitó ninguna dependencia: usa un archivo bloqueado con la biblioteca estándar, que el sistema libera aunque la aplicación muera.
+
 ### Qué quedó desactivado, con su motivo a la vista
 
 - **Pantallas**: extender, solo la otra, mover, principal, orientación y escala. Necesitan el monitor virtual. Muestra las pantallas reales, sin poder moverlas.
 - **Imagen**: resolución, 120 Hz y bajar la calidad si la red empeora.
 - **Ajustes**: abrir al iniciar, bandeja, reconectar y ahorrar batería.
-- **En prueba**: tocar, portapapeles, audio y GPU. La GPU depende de la 005a.
+- **En prueba**: tocar, portapapeles y audio.
 - "Poner en negro al bloquear" se ve siempre activo: ya funciona así y no se puede apagar.
 
 ### Cambios respecto al plan y por qué
@@ -127,9 +133,10 @@ A tamaño real no se toca la imagen.
 | Comprobación | Resultado |
 |---|---|
 | `cargo fmt --check` y `cargo clippy --locked --all-targets -- -D warnings` | Sin errores en Windows |
-| Todas las pruebas de `cargo test --locked` | 183 pasan en Windows |
+| Todas las pruebas de `cargo test --locked` | 203 pasan en Windows |
 | Recorrido automático en la aplicación real, con dos copias, datos temporales, imagen de prueba y solo `127.0.0.1` | Emparejar, conectar, ver el estado, cambiar calidad y frecuencia, detener y volver a conectar sin código. Sin errores en la consola |
 | Cerrar la ventana y matar el proceso mientras se comparte | No queda ningún programa |
+| Abrir la aplicación por segunda vez, y otra después de cerrar | Avisa y se cierra; la primera sigue igual. Después se abre con normalidad |
 | Teclado, en las seis secciones | Tab llega a todos los controles activos y el foco siempre se ve |
 | Cambiar los temas y las opciones de Apariencia, cerrar y volver a abrir | Se aplican al momento y se conservan |
 | HTML en un nombre de equipo (página de ejemplo) y en un tema importado (aplicación real) | Se muestra o se rechaza como texto |
@@ -142,5 +149,4 @@ No se usó `--red`, no se instaló nada en el equipo ni se capturó el escritori
 
 - **Sin comprobar**: compartir una pantalla real desde la interfaz, "Mi red" entre dos equipos y la ventana en Linux, que en el CI solo se compila.
 - En Linux compartir el escritorio todavía no existe: solo se ofrece la imagen de prueba.
-- Dos copias de la aplicación abiertas a la vez comparten configuración, y manda la última que guarda. Se podría impedir abrir la segunda.
 - Los instaladores deberán incluir los tres programas y los avisos de las letras, que están en `apps/desktop/ui/letras`.

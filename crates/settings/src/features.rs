@@ -178,13 +178,6 @@ pub const FEATURES: &[Feature] = &[
         "Escucha el sonido en la otra pantalla",
         LATER,
     ),
-    pending(
-        Section::Labs,
-        "gpu",
-        "Comprimir con la GPU",
-        "Libera al procesador",
-        "Ya funciona por separado y llegará en la próxima versión",
-    ),
 ];
 
 pub fn feature(id: &str) -> Option<&'static Feature> {

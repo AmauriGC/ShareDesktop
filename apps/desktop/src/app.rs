@@ -77,6 +77,9 @@ pub enum Request {
     ImagenComoTodos {
         equipo: String,
     },
+    Gpu {
+        activa: bool,
+    },
     PantallaCompleta {
         activa: bool,
     },
@@ -126,6 +129,15 @@ pub(crate) struct Connected {
     pub hz: u32,
 }
 
+/// Con qué comprime el host.
+#[derive(Debug)]
+pub(crate) struct Encoder {
+    pub name: String,
+    pub is_gpu: bool,
+    /// Por qué no se usa la GPU, si se intentó.
+    pub reason: Option<String>,
+}
+
 #[derive(Debug)]
 pub(crate) struct Sharing {
     program: Program,
@@ -133,6 +145,7 @@ pub(crate) struct Sharing {
     pub address: Option<String>,
     pub code: Option<Code>,
     pub peer: Option<Connected>,
+    pub encoder: Option<Encoder>,
     pub status: Option<Status>,
     /// Calidad que ya tiene el programa.
     applied: (u32, u32),
@@ -268,6 +281,11 @@ impl App {
                 self.changed();
                 self.apply_quality();
             }
+            // El host elige con qué comprime al arrancar.
+            Request::Gpu { activa } => {
+                self.settings.gpu = activa;
+                self.changed();
+            }
             Request::PantallaCompleta { activa } => {
                 self.settings.fullscreen = activa;
                 self.changed();
@@ -389,7 +407,9 @@ impl App {
             .arg("--mbps")
             .arg(image.mbps().to_string())
             .arg("--hz")
-            .arg(image.hz.to_string());
+            .arg(image.hz.to_string())
+            .arg("--codificador")
+            .arg(if self.settings.gpu { "auto" } else { "cpu" });
         let what = match screen {
             Some(number) => {
                 launch = launch.arg("--pantalla").arg(number.to_string());
@@ -418,6 +438,7 @@ impl App {
             address: None,
             code: None,
             peer: None,
+            encoder: None,
             status: None,
             applied: (image.mbps(), image.hz),
             said_end: false,
@@ -501,11 +522,23 @@ impl App {
             }
             Event::Disconnected { motivo } => {
                 sharing.status = None;
+                sharing.encoder = None;
                 let text = match sharing.peer.take() {
                     Some(peer) => format!("{} dejó de ver la pantalla: {motivo}", peer.name),
                     None => format!("Una conexión no se completó: {motivo}"),
                 };
                 self.say(false, text);
+            }
+            Event::Encoder {
+                nombre,
+                gpu,
+                motivo,
+            } => {
+                sharing.encoder = Some(Encoder {
+                    name: nombre,
+                    is_gpu: gpu,
+                    reason: motivo,
+                });
             }
             Event::Status(status) => sharing.status = Some(status),
             Event::Quality {

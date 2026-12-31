@@ -14,7 +14,7 @@ const CALIDADES = {
 };
 const LETRAS = { 'Atkinson Hyperlegible': 'Atkinson, fácil de leer', 'system-ui': 'La del sistema' };
 const FONDOS = [['color', 'Color', 'drop'], ['paisaje', 'Paisaje', 'layers'], ['foto', 'Mi imagen', 'image']];
-const ICONO_FUNCION = { inicio: 'power', bandeja: 'tray', reconectar: 'link', bateria: 'battery', toque: 'touch', portapapeles: 'clip', audio: 'audio', gpu: 'chip', adaptar: 'wifi', acomodo: 'screens' };
+const ICONO_FUNCION = { inicio: 'power', bandeja: 'tray', reconectar: 'link', bateria: 'battery', toque: 'touch', portapapeles: 'clip', audio: 'audio', adaptar: 'wifi', acomodo: 'screens' };
 const ICONO_ETAPA = { capturar: 'image', convertir: 'palette', codificar: 'chip', enviar: 'export', red: 'wifi', decodificar: 'layers', dibujar: 'pc' };
 const FOTO_MAXIMA = 2560;
 
@@ -268,6 +268,8 @@ function imagen() {
         h('select', { id: 'res', disabled: true, 'aria-describedby': 'res-nota' }, h('option', null, 'Automática (la de esa pantalla)')), 'res'),
       fila('clock', 'Frecuencia', '120 Hz todavía no está hecho.',
         grupo('Frecuencia', [...v.frecuencias.map((hz) => [hz, `${hz} Hz`]), [120, '120 Hz', null, true]], i.hz, (hz) => cambiar({ hz }))),
+      !actual && fila('chip', 'Comprimir con la GPU', v.gpu.existe ? 'Libera al procesador, y si falla se sigue con él. El cambio se aplica al empezar a compartir.' : 'Todavía no está disponible en este sistema.',
+        interruptor('gpu', v.gpu.activa && v.gpu.existe, (activa) => pedir({ pide: 'gpu', activa }), !v.gpu.existe), 'gpu'),
       filaFuncion(adaptar)),
     actual && actual.imagen && h('div', null, boton('Usar la misma que todos', 'undo', () => pedir({ pide: 'imagen_como_todos', equipo: equipoElegido }))),
   ];
@@ -386,12 +388,12 @@ function estado() {
   return [
     titulo('pulse', principal),
     c && h('p', null, 'Desde que cambia la pantalla hasta que el otro equipo confirma que la mostró. Las barras son de toda la sesión.'),
-    c && medidas(c, `Al compartir con ${v.compartiendo.equipo ? v.compartiendo.equipo.nombre : 'otro equipo'}`, 'compartir'),
+    c && medidas(c, `Al compartir con ${v.compartiendo.equipo ? v.compartiendo.equipo.nombre : 'otro equipo'}`, 'compartir', v.compartiendo.codificador),
     o && medidas(o, `Al ver ${v.viendo.equipo ? v.viendo.equipo.nombre : 'otro equipo'}`, 'ver'),
   ];
 }
 
-function medidas(e, nombre, clave) {
+function medidas(e, nombre, clave, codificador) {
   const etapas = e.etapas.filter((x) => ICONO_ETAPA[x.nombre]);
   const mayor = Math.max(...etapas.map((x) => x.ms), 0.001);
   const dato = (i, texto, valor) => fila(i, texto, null, h('strong', { clase: 'cifra' }, valor));
@@ -399,6 +401,7 @@ function medidas(e, nombre, clave) {
     h('div', null, etapas.map((x) => h('div', { clase: 'etapa' }, h('span', { clase: 'lb' }, losa(ICONO_ETAPA[x.nombre]), mayuscula(x.nombre)),
       h('span', { clase: x.ms === mayor ? 'crece mayor' : 'crece', estilo: { '--w': `${(x.ms / mayor) * 100}%` } }), h('strong', null, `${numero(x.ms)} ms`)))),
     h('div', null,
+      codificador && fila('chip', 'Codificador', codificador.motivo && `${mayuscula(codificador.motivo)}.`, h('strong', null, codificador.nombre)),
       dato('clock', 'Cuadros por segundo', numero(e.cuadros_por_segundo, 0)),
       dato('gauge', 'Velocidad', `${numero(e.mbps)} Mbps`),
       e.retraso_p99_ms !== undefined && dato('pulse', 'Los más lentos', `${numero(e.retraso_p99_ms)} ms`),

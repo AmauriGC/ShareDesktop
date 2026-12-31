@@ -116,6 +116,12 @@ fn empareja_comparte_ve_cambia_la_calidad_y_detiene() {
         (&json!(true), &json!(true))
     );
     let fingerprint = peer["huella"].clone();
+    // Con qué se comprime depende del equipo, pero siempre se dice.
+    let encoder = &view["compartiendo"]["codificador"];
+    assert!(encoder["nombre"].is_string(), "{view:#}");
+    if encoder["gpu"] == false {
+        assert!(encoder["motivo"].is_string(), "{encoder}");
+    }
 
     // El equipo conectado tiene lo suyo; los demás siguen igual.
     ask(
@@ -150,6 +156,24 @@ fn empareja_comparte_ve_cambia_la_calidad_y_detiene() {
     ask(&mut app, json!({"pide": "detener_compartir"})).unwrap();
     let view = wait_for(&mut app, "el final", |view| view["viendo"].is_null());
     assert!(view["compartiendo"].is_null());
+
+    // Sin la GPU ni se intenta, y no hay nada que explicar.
+    ask(&mut app, json!({"pide": "gpu", "activa": false})).unwrap();
+    let share = json!({"pide": "compartir", "pantalla": null, "red": false, "emparejar": false});
+    ask(&mut app, share).unwrap();
+    wait_for(&mut app, "que escuche", |view| {
+        view["compartiendo"]["direccion"].is_string()
+    });
+    ask(&mut app, json!({"pide": "ver", "huella": fingerprint})).unwrap();
+    let view = wait_for(&mut app, "el codificador", |view| {
+        view["compartiendo"]["codificador"].is_object()
+    });
+    let expected = json!({"nombre": "OpenH264 (procesador)", "gpu": false, "motivo": null});
+    assert_eq!(view["compartiendo"]["codificador"], expected);
+    ask(&mut app, json!({"pide": "detener_compartir"})).unwrap();
+    wait_for(&mut app, "el segundo final", |view| {
+        view["viendo"].is_null()
+    });
 
     ask(&mut app, json!({"pide": "olvidar", "huella": fingerprint})).unwrap();
     assert_eq!(app.view()["equipos"], json!([]));

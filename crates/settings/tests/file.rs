@@ -79,6 +79,8 @@ fn el_archivo_de_la_version_1_se_sigue_abriendo() {
     let loaded = open(&dir);
     assert_eq!(loaded.settings, sample());
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    // Es más nueva que ese archivo: empieza activada.
+    assert!(loaded.settings.gpu);
     // Los cambios de un equipo se suman a lo general.
     let image = loaded.settings.image_for(PEER);
     assert_eq!((image.mbps(), image.hz), (10, 30));
@@ -93,8 +95,12 @@ fn guarda_y_vuelve_a_leer_lo_mismo() {
     let mut loaded = open(&dir);
     assert_eq!(loaded.settings, Settings::default());
     assert!(!dir.exists(), "abrir no escribe nada");
-    loaded.file.save(&sample()).unwrap();
-    assert_eq!(open(&dir).settings, sample());
+    let changed = Settings {
+        gpu: false,
+        ..sample()
+    };
+    loaded.file.save(&changed).unwrap();
+    assert_eq!(open(&dir).settings, changed);
     // Volver al inicio quita lo que ya no difiere de la base.
     loaded.file.save(&Settings::default()).unwrap();
     assert_eq!(open(&dir).settings, Settings::default());

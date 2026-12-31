@@ -102,7 +102,7 @@ const casos = {
   escribir() { vista.viendo = { direccion: '192.0.2.10:7420', emparejando: true, falta_codigo: true, equipo: null, estado: null }; },
   activo() {
     vista.equipos[0].me_ve = true;
-    vista.compartiendo = { que: 'la pantalla 1', direccion: '192.0.2.20:7420', codigo: null, equipo: conectado, estado: estado(['capturar', 'convertir', 'codificar', 'enviar', 'red', 'total'], [1.1, 0.9, 6.3, 0.2, 3.4, 18.2]) };
+    vista.compartiendo = { que: 'la pantalla 1', direccion: '192.0.2.20:7420', codigo: null, equipo: conectado, codificador: { nombre: 'OpenH264 (procesador)', gpu: false, motivo: 'la GPU falló: no respondió a tiempo' }, estado: estado(['capturar', 'convertir', 'codificar', 'enviar', 'red', 'total'], [1.1, 0.9, 6.3, 0.2, 3.4, 18.2]) };
     vista.viendo = { direccion: '192.0.2.10:7420', emparejando: false, falta_codigo: false, equipo: conectado, estado: estado(['decodificar', 'convertir', 'dibujar', 'en receptor'], [2.6, 2.5, 0.7, 7.1]) };
     vista.avisos = [{ id: 1, error: true, texto: 'El código no coincide. <script>alert(1)</script>' }];
   },
