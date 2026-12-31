@@ -5,14 +5,15 @@ use std::{
 };
 
 use sharedesktop_protocol::{DisplayMode, Message};
-use sharedesktop_transport::{
-    Connection, HANDSHAKE_TIMEOUT, Notice, TcpTransport, TransportError, client_handshake, now_us,
-};
+use sharedesktop_security::{Store, computer_name};
+use sharedesktop_transport::{Connection, Notice, TransportError, client_handshake, now_us};
 use sharedesktop_video::VideoError;
 
 use crate::{
     Options,
+    connect::connect,
     decode::{Output, VideoPipeline},
+    done::Confirmations,
     stats::{SharedWindow, Summary, Total},
 };
 
@@ -27,29 +28,42 @@ const REQUESTED_MODE: DisplayMode = DisplayMode {
     refresh_mhz: 60_000,
 };
 
+/// Lo que la ventana necesita saber al empezar.
+#[derive(Debug, Clone, Copy)]
+pub struct Session {
+    pub mode: DisplayMode,
+    /// El host es este mismo equipo y podría estar capturando la ventana.
+    pub same_computer: bool,
+}
+
 /// Conexión completa con el host. Termina al cumplirse el tiempo, cuando `stop`
 /// es verdadero o cuando el host se despide.
 pub fn run_session(
     addr: SocketAddr,
+    store: &Store,
     options: &Options,
     stats: &SharedWindow,
     stop: &AtomicBool,
-    make_output: impl FnOnce(DisplayMode) -> Option<Output>,
+    make_output: impl FnOnce(Session, &Confirmations) -> Option<Output>,
 ) -> Result<Summary, TransportError> {
-    let mut transport = TcpTransport::connect(addr, HANDSHAKE_TIMEOUT)?;
-    let mode = client_handshake(
-        &mut transport,
-        "sharedesktop-receiver".into(),
-        REQUESTED_MODE,
-    )?;
+    let mut transport = connect(addr, store)?;
+    let same_computer = addr.ip().to_canonical().is_loopback()
+        || transport.peer() == store.identity().fingerprint();
+    let mode = client_handshake(&mut transport, computer_name(), REQUESTED_MODE)?;
     println!(
         "Conectado: {}x{} a {} mHz",
         mode.width, mode.height, mode.refresh_mhz
     );
 
     let size = (mode.width.into(), mode.height.into());
-    let output = make_output(mode);
-    let mut pipeline = VideoPipeline::new(size, stats.clone(), output).map_err(internal)?;
+    let confirmations = Confirmations::default();
+    let session = Session {
+        mode,
+        same_computer,
+    };
+    let output = make_output(session, &confirmations);
+    let mut pipeline =
+        VideoPipeline::new(size, stats.clone(), output, confirmations.clone()).map_err(internal)?;
     let start = Instant::now();
     let mut connection = Connection::start(Box::new(transport), move |message| match message {
         Message::VideoFrame(frame) => {
@@ -58,10 +72,19 @@ pub fn run_session(
         }
         other => Err(TransportError::Unexpected(other.kind())),
     })?;
+    confirmations.set_waker(connection.waker());
 
     let mut total = Total::default();
     let end = options.duration.map(|duration| start + duration);
-    let result = report_loop(&mut connection, stats, &mut total, start, end, stop);
+    let result = report_loop(
+        &mut connection,
+        &confirmations,
+        stats,
+        &mut total,
+        start,
+        end,
+        stop,
+    );
     let elapsed = start.elapsed();
     total.add(&stats.take());
     let reason = match result {
@@ -86,6 +109,7 @@ enum End {
 
 fn report_loop(
     connection: &mut Connection,
+    confirmations: &Confirmations,
     stats: &SharedWindow,
     total: &mut Total,
     start: Instant,
@@ -98,7 +122,8 @@ fn report_loop(
         let wake = end.map_or(next_report, |end| end.min(next_report));
         let timeout = wake.saturating_duration_since(Instant::now());
         match connection.wait(timeout.min(STOP_INTERVAL)) {
-            None => {}
+            // Las confirmaciones se envían abajo.
+            None | Some(Notice::Wake | Notice::FrameDone(..)) => {}
             Some(Notice::ReplyPong(timestamp_us)) => {
                 connection.send(&Message::Pong { timestamp_us })?;
             }
@@ -108,6 +133,9 @@ fn report_loop(
         }
 
         let now = Instant::now();
+        for done in confirmations.take(now) {
+            connection.send(&Message::FrameDone(done))?;
+        }
         if now >= next_report {
             let mut window = stats.take();
             total.add(&window);

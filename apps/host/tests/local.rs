@@ -3,18 +3,18 @@
 // Las funciones auxiliares no llevan #[test] y clippy.toml no las exime.
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::{
-    net::{SocketAddr, TcpListener},
     thread,
     time::{Duration, Instant},
 };
 
+use common::{accept, connect, listen, paired};
 use sharedesktop_host::{Options as HostOptions, Pattern, serve_one};
-use sharedesktop_protocol::{DisplayMode, Message, VideoFrame};
+use sharedesktop_protocol::{DisplayMode, FrameDone, Message, VideoFrame};
 use sharedesktop_receiver::{Options as ReceiverOptions, Stage, run};
-use sharedesktop_transport::{
-    TcpTransport, Transport, TransportError, client_handshake, now_us, server_handshake,
-};
+use sharedesktop_transport::{TlsTransport, Transport, TransportError, client_handshake};
 use sharedesktop_video::{Content, Encoded, Encoder, I420Frame, OpenH264Encoder};
 
 const MODE: DisplayMode = DisplayMode {
@@ -25,12 +25,6 @@ const MODE: DisplayMode = DisplayMode {
 
 fn pattern() -> Pattern {
     Pattern::new(MODE.width.into(), MODE.height.into()).unwrap()
-}
-
-fn listen() -> (TcpListener, SocketAddr) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    (listener, addr)
 }
 
 /// Codifica imágenes grises como lo haría el host.
@@ -58,8 +52,6 @@ impl Video {
         self.sequence += 1;
         VideoFrame {
             sequence,
-            timestamp_us: now_us(),
-            sent_us: now_us(),
             keyframe: encoded == Encoded::Frame { keyframe: true },
             data,
         }
@@ -71,31 +63,47 @@ impl Video {
     }
 }
 
-fn accept(listener: &TcpListener) -> TcpTransport {
-    let mut server = TcpTransport::new(listener.accept().unwrap().0).unwrap();
-    server_handshake(&mut server, |_| Ok(MODE)).unwrap();
-    server
+/// Siguiente mensaje que no sea una confirmación, que se anota en `done`.
+fn next_message(
+    server: &mut TlsTransport,
+    done: &mut Vec<FrameDone>,
+) -> Result<Message, TransportError> {
+    loop {
+        match server.recv()? {
+            Message::FrameDone(frame) => done.push(frame),
+            message => return Ok(message),
+        }
+    }
 }
 
-/// Se despide y comprueba que el receptor no envió nada más.
-fn say_goodbye(server: &mut TcpTransport) {
+/// Espera a que se confirme el último cuadro, se despide y comprueba que el
+/// receptor no envió nada más.
+fn say_goodbye(server: &mut TlsTransport, done: &mut Vec<FrameDone>, last: u64) {
+    while done.last().is_none_or(|frame| frame.sequence < last) {
+        match server.recv().unwrap() {
+            Message::FrameDone(frame) => done.push(frame),
+            other => panic!("{other:?}"),
+        }
+    }
     server
         .send(&Message::Bye {
             reason: "fin".into(),
         })
         .unwrap();
-    assert!(matches!(server.recv(), Err(TransportError::Closed)));
+    let rest = next_message(server, done);
+    assert!(matches!(rest, Err(TransportError::Closed)), "{rest:?}");
 }
 
 #[test]
 fn saludo_120_cuadros_y_cierre_limpio() {
+    let (host_store, store) = paired("saludo_120_cuadros_y_cierre_limpio");
     let (listener, addr) = listen();
     let options = HostOptions {
         max_frames: Some(120),
         ..HostOptions::default()
     };
-    let host = thread::spawn(move || serve_one(&listener, &mut pattern(), &options));
-    let received = run(addr, &ReceiverOptions::default()).unwrap();
+    let host = thread::spawn(move || serve_one(&listener, &host_store, &mut pattern(), &options));
+    let received = run(addr, &store, &ReceiverOptions::default()).unwrap();
     let sent = host.join().unwrap().unwrap();
 
     assert_eq!((sent.frames, sent.skipped), (120, 0));
@@ -105,18 +113,28 @@ fn saludo_120_cuadros_y_cierre_limpio() {
         (counters.gaps, counters.ignored, counters.decode_errors),
         (0, 0, 0)
     );
-    assert!(received.stage(Stage::Total).is_some());
+    assert!(received.stage(Stage::Receiver).is_some());
+    // El host mide el total con su reloj. Los últimos pueden quedar sin confirmar.
+    assert!(sent.stages.total.percentile(50).is_some());
     assert_eq!(received.reason, "fin de la transmisión");
 }
 
 #[test]
 fn el_receptor_se_despide_mientras_llegan_cuadros() {
+    let (host_store, store) = paired("el_receptor_se_despide_mientras_llegan_cuadros");
     let (listener, addr) = listen();
-    let host = thread::spawn(move || serve_one(&listener, &mut pattern(), &HostOptions::default()));
+    let host = thread::spawn(move || {
+        serve_one(
+            &listener,
+            &host_store,
+            &mut pattern(),
+            &HostOptions::default(),
+        )
+    });
     let options = ReceiverOptions {
         duration: Some(Duration::from_millis(500)),
     };
-    let received = run(addr, &options).unwrap();
+    let received = run(addr, &store, &options).unwrap();
     let sent = host.join().unwrap().unwrap();
 
     assert_eq!(sent.reason, "el receptor terminó");
@@ -126,9 +144,17 @@ fn el_receptor_se_despide_mientras_llegan_cuadros() {
 
 #[test]
 fn el_receptor_se_cierra_de_golpe() {
+    let (host_store, store) = paired("el_receptor_se_cierra_de_golpe");
     let (listener, addr) = listen();
-    let host = thread::spawn(move || serve_one(&listener, &mut pattern(), &HostOptions::default()));
-    let mut client = TcpTransport::connect(addr, Duration::from_secs(5)).unwrap();
+    let host = thread::spawn(move || {
+        serve_one(
+            &listener,
+            &host_store,
+            &mut pattern(),
+            &HostOptions::default(),
+        )
+    });
+    let mut client = connect(addr, &store);
     client_handshake(&mut client, "prueba".into(), MODE).unwrap();
     client.recv().unwrap();
     drop(client);
@@ -141,14 +167,15 @@ fn el_receptor_se_cierra_de_golpe() {
 
 #[test]
 fn el_host_se_cierra_de_golpe() {
+    let (host_store, store) = paired("el_host_se_cierra_de_golpe");
     let (listener, addr) = listen();
     let host = thread::spawn(move || {
-        let mut server = accept(&listener);
+        let mut server = accept(&listener, &host_store, MODE);
         server
             .send(&Message::VideoFrame(Video::new().next()))
             .unwrap();
     });
-    let error = run(addr, &ReceiverOptions::default()).unwrap_err();
+    let error = run(addr, &store, &ReceiverOptions::default()).unwrap_err();
     host.join().unwrap();
     assert!(matches!(error, TransportError::Closed), "{error:?}");
     assert_eq!(
@@ -159,9 +186,10 @@ fn el_host_se_cierra_de_golpe() {
 
 #[test]
 fn un_salto_envia_una_sola_peticion_de_cuadro_clave() {
+    let (host_store, store) = paired("un_salto_envia_una_sola_peticion_de_cuadro_clave");
     let (listener, addr) = listen();
     let host = thread::spawn(move || {
-        let mut server = accept(&listener);
+        let mut server = accept(&listener, &host_store, MODE);
         let mut video = Video::new();
         // Se pierde el 1; el 2 y el 3 no sirven hasta el cuadro clave 4.
         let first = video.next();
@@ -176,10 +204,20 @@ fn un_salto_envia_una_sola_peticion_de_cuadro_clave() {
         for frame in frames {
             server.send(&Message::VideoFrame(frame)).unwrap();
         }
-        assert_eq!(server.recv().unwrap(), Message::RequestKeyframe);
-        say_goodbye(&mut server);
+        let mut done = Vec::new();
+        let request = next_message(&mut server, &mut done).unwrap();
+        assert_eq!(request, Message::RequestKeyframe);
+        say_goodbye(&mut server, &mut done, 5);
+        // Los que no sirven también se confirman, sin contar como mostrados.
+        let done: Vec<_> = done.iter().map(|d| (d.sequence, d.shown)).collect();
+        assert_eq!(
+            done,
+            [(0, true), (2, false), (3, false), (4, true), (5, true)]
+        );
     });
-    let counters = run(addr, &ReceiverOptions::default()).unwrap().counters;
+    let counters = run(addr, &store, &ReceiverOptions::default())
+        .unwrap()
+        .counters;
     host.join().unwrap();
     assert_eq!(counters.frames, 5);
     assert_eq!(
@@ -191,9 +229,10 @@ fn un_salto_envia_una_sola_peticion_de_cuadro_clave() {
 
 #[test]
 fn un_cuadro_danado_no_cierra_el_receptor() {
+    let (host_store, store) = paired("un_cuadro_danado_no_cierra_el_receptor");
     let (listener, addr) = listen();
     let host = thread::spawn(move || {
-        let mut server = accept(&listener);
+        let mut server = accept(&listener, &host_store, MODE);
         let mut video = Video::new();
         let first = video.next();
         let mut damaged = video.next();
@@ -208,10 +247,18 @@ fn un_cuadro_danado_no_cierra_el_receptor() {
         for frame in frames {
             server.send(&Message::VideoFrame(frame)).unwrap();
         }
-        assert_eq!(server.recv().unwrap(), Message::RequestKeyframe);
-        say_goodbye(&mut server);
+        let mut done = Vec::new();
+        let request = next_message(&mut server, &mut done).unwrap();
+        assert_eq!(request, Message::RequestKeyframe);
+        say_goodbye(&mut server, &mut done, 4);
+        // Los que no sirven también se confirman, sin contar como mostrados.
+        let done: Vec<_> = done.iter().map(|d| (d.sequence, d.shown)).collect();
+        assert_eq!(
+            done,
+            [(0, true), (1, false), (2, false), (3, true), (4, true)]
+        );
     });
-    let received = run(addr, &ReceiverOptions::default()).unwrap();
+    let received = run(addr, &store, &ReceiverOptions::default()).unwrap();
     host.join().unwrap();
     assert_eq!(received.reason, "fin");
     let counters = received.counters;

@@ -1,11 +1,16 @@
 use std::fmt;
 
-use crate::PROTOCOL_VERSION;
+use crate::{MessageKind, PROTOCOL_VERSION};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProtocolError {
     UnknownKind(u8),
-    TooLong { len: usize, max: usize },
+    /// Mensaje conocido que no corresponde a este lado o a este momento.
+    NotAllowed(MessageKind),
+    TooLong {
+        len: usize,
+        max: usize,
+    },
     Truncated,
     TrailingBytes(usize),
     UnsupportedVersion(u16),
@@ -18,6 +23,7 @@ impl fmt::Display for ProtocolError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownKind(kind) => write!(f, "tipo de mensaje desconocido: {kind}"),
+            Self::NotAllowed(kind) => write!(f, "mensaje no permitido aquí: {kind:?}"),
             Self::TooLong { len, max } => {
                 write!(f, "mensaje de {len} bytes; el máximo es {max}")
             }
@@ -25,7 +31,8 @@ impl fmt::Display for ProtocolError {
             Self::TrailingBytes(count) => write!(f, "sobran {count} bytes en el mensaje"),
             Self::UnsupportedVersion(version) => write!(
                 f,
-                "versión de protocolo {version} no compatible; se necesita la {PROTOCOL_VERSION}"
+                "un equipo usa la versión {version} del protocolo y el otro la {PROTOCOL_VERSION}; \
+                 actualiza ShareDesktop en el de la versión menor"
             ),
             Self::UnknownCodec(codec) => write!(f, "códec de video desconocido: {codec}"),
             Self::InvalidField(field) => write!(f, "valor no válido en {field}"),

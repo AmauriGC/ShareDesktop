@@ -4,16 +4,18 @@
 // Las funciones auxiliares no llevan #[test] y clippy.toml no las exime.
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::{
-    net::TcpListener,
     sync::mpsc::{Receiver, Sender, channel},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
+use common::{connect, listen, paired};
 use sharedesktop_host::{Options, Summary, serve_one};
 use sharedesktop_protocol::{DisplayMode, Message};
-use sharedesktop_transport::{TcpTransport, Transport, TransportError, client_handshake};
+use sharedesktop_transport::{TlsTransport, Transport, TransportError, client_handshake};
 use sharedesktop_video::{
     Captured, Content, Decoder, FrameSource, I420Frame, OpenH264Decoder, SourceError, Timing,
 };
@@ -93,7 +95,7 @@ impl FrameSource for Fake {
 type Host = JoinHandle<Result<Summary, TransportError>>;
 
 struct Client {
-    transport: TcpTransport,
+    transport: TlsTransport,
     decoder: OpenH264Decoder,
     image: I420Frame,
 }
@@ -104,9 +106,9 @@ struct Seen {
 }
 
 /// Arranca el host y se conecta. `before` son los cambios previos a la conexión.
-fn start(before: Vec<Event>) -> (Sender<Event>, Host, Result<Client, TransportError>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
+fn start(test: &str, before: Vec<Event>) -> (Sender<Event>, Host, Result<Client, TransportError>) {
+    let (listener, addr) = listen();
+    let (host_store, store) = paired(test);
     let (sender, events) = channel();
     for event in before {
         sender.send(event).unwrap();
@@ -124,11 +126,11 @@ fn start(before: Vec<Event>) -> (Sender<Event>, Host, Result<Client, TransportEr
             content: Content::Screen,
             ..Options::default()
         };
-        let result = serve_one(&listener, &mut source, &options);
+        let result = serve_one(&listener, &host_store, &mut source, &options);
         assert!(source.image.is_none(), "sin receptor no se guarda nada");
         result
     });
-    let mut transport = TcpTransport::connect(addr, TIMEOUT).unwrap();
+    let mut transport = connect(addr, &store);
     let client = client_handshake(&mut transport, "prueba".into(), MODE).map(|mode| Client {
         transport,
         decoder: OpenH264Decoder::new(mode.width.into(), mode.height.into()).unwrap(),
@@ -191,7 +193,10 @@ fn is(luma: u8, expected: u8) -> bool {
 
 #[test]
 fn pantalla_quieta_deja_de_enviar_y_repite_si_se_pide() {
-    let (events, host, client) = start(vec![Event::Image(100)]);
+    let (events, host, client) = start(
+        "pantalla_quieta_deja_de_enviar_y_repite_si_se_pide",
+        vec![Event::Image(100)],
+    );
     let mut client = client.unwrap();
     let seen = client.until_quiet();
     // El cuadro clave y las repeticiones que recuperan su nitidez.
@@ -218,7 +223,8 @@ fn pantalla_quieta_deja_de_enviar_y_repite_si_se_pide() {
 
 #[test]
 fn una_interrupcion_corta_no_se_nota() {
-    let (events, host, client) = start(vec![Event::Image(100)]);
+    let (events, host, client) =
+        start("una_interrupcion_corta_no_se_nota", vec![Event::Image(100)]);
     let mut client = client.unwrap();
     client.frame(TIMEOUT).unwrap();
     events.send(Event::Lost).unwrap();
@@ -233,7 +239,10 @@ fn una_interrupcion_corta_no_se_nota() {
 
 #[test]
 fn sin_acceso_se_envia_negro_y_no_vuelve_la_imagen_anterior() {
-    let (events, host, client) = start(vec![Event::Image(100)]);
+    let (events, host, client) = start(
+        "sin_acceso_se_envia_negro_y_no_vuelve_la_imagen_anterior",
+        vec![Event::Image(100)],
+    );
     let mut client = client.unwrap();
     client.until_quiet();
 
@@ -261,7 +270,7 @@ fn sin_acceso_se_envia_negro_y_no_vuelve_la_imagen_anterior() {
 
 #[test]
 fn conectarse_sin_acceso_recibe_negro() {
-    let (events, host, client) = start(vec![Event::Lost]);
+    let (events, host, client) = start("conectarse_sin_acceso_recibe_negro", vec![Event::Lost]);
     let mut client = client.unwrap();
     let seen = client.until_quiet();
     assert_eq!(seen.len(), 1);
@@ -276,7 +285,10 @@ fn conectarse_sin_acceso_recibe_negro() {
 
 #[test]
 fn cambiar_de_tamano_termina_con_un_motivo_claro() {
-    let (events, host, client) = start(vec![Event::Image(100)]);
+    let (events, host, client) = start(
+        "cambiar_de_tamano_termina_con_un_motivo_claro",
+        vec![Event::Image(100)],
+    );
     let mut client = client.unwrap();
     client.frame(TIMEOUT).unwrap();
     events.send(Event::Resized).unwrap();
@@ -287,7 +299,10 @@ fn cambiar_de_tamano_termina_con_un_motivo_claro() {
 
 #[test]
 fn si_el_sistema_cierra_la_captura_termina_la_fuente() {
-    let (events, host, client) = start(vec![Event::Image(100)]);
+    let (events, host, client) = start(
+        "si_el_sistema_cierra_la_captura_termina_la_fuente",
+        vec![Event::Image(100)],
+    );
     let mut client = client.unwrap();
     let ended = SourceError::Ended("permiso retirado".into());
     events.send(Event::Error(ended)).unwrap();
@@ -300,7 +315,10 @@ fn si_el_sistema_cierra_la_captura_termina_la_fuente() {
 fn una_pantalla_no_admitida_rechaza_la_conexion() {
     // Un motivo larguísimo no debe pasar el límite del protocolo.
     let error = SourceError::Unsupported("girada ".repeat(100));
-    let (_events, host, client) = start(vec![Event::Error(error)]);
+    let (_events, host, client) = start(
+        "una_pantalla_no_admitida_rechaza_la_conexion",
+        vec![Event::Error(error)],
+    );
     let Err(TransportError::Rejected(reason)) = client.map(|_| ()) else {
         panic!("debía rechazarse");
     };

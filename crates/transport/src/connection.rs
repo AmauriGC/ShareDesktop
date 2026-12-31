@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sharedesktop_protocol::Message;
+use sharedesktop_protocol::{FrameDone, Message};
 
 use crate::{Transport, TransportError};
 
@@ -19,6 +19,10 @@ pub enum Notice {
     ReplyPong(u64),
     /// Hace falta un cuadro clave: el receptor lo pide y el host lo genera.
     Keyframe,
+    /// El receptor terminó con un cuadro; llegó en ese instante.
+    FrameDone(FrameDone, Instant),
+    /// Hay algo que atender fuera de la conexión.
+    Wake,
     /// El otro equipo se despidió. No hay más avisos.
     Bye(String),
     /// La lectura falló. No hay más avisos.
@@ -29,6 +33,7 @@ pub enum Notice {
 pub struct Connection {
     writer: Box<dyn Transport>,
     notices: Option<Receiver<Notice>>,
+    sender: SyncSender<Notice>,
     reader: Option<JoinHandle<()>>,
 }
 
@@ -40,12 +45,16 @@ impl Connection {
     ) -> Result<Self, TransportError> {
         let transport = writer.try_clone()?;
         let (sender, notices) = sync_channel(NOTICE_CAPACITY);
-        let reader = std::thread::Builder::new()
-            .name("lectura".into())
-            .spawn(move || read_loop(transport, on_message, &sender))?;
+        let reader = {
+            let sender = sender.clone();
+            std::thread::Builder::new()
+                .name("lectura".into())
+                .spawn(move || read_loop(transport, on_message, &sender))?
+        };
         Ok(Self {
             writer,
             notices: Some(notices),
+            sender,
             reader: Some(reader),
         })
     }
@@ -58,16 +67,30 @@ impl Connection {
     pub fn poll(&self) -> Option<Notice> {
         match self.notices.as_ref()?.try_recv() {
             Ok(notice) => Some(notice),
-            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Empty) => self.reader_failure(),
             Err(TryRecvError::Disconnected) => Some(Notice::Failed(TransportError::Closed)),
         }
+    }
+
+    /// Permite que otro hilo despierte al dueño de la conexión, sin esperar nunca.
+    pub fn waker(&self) -> Waker {
+        Waker(self.sender.clone())
+    }
+
+    /// El hilo de lectura siempre avisa antes de terminar, salvo por un fallo interno.
+    fn reader_failure(&self) -> Option<Notice> {
+        if !self.reader.as_ref()?.is_finished() {
+            return None;
+        }
+        let last = self.notices.as_ref()?.try_recv();
+        Some(last.unwrap_or(Notice::Failed(TransportError::Closed)))
     }
 
     /// Siguiente aviso, o `None` si se agota el tiempo.
     pub fn wait(&self, timeout: Duration) -> Option<Notice> {
         match self.notices.as_ref()?.recv_timeout(timeout) {
             Ok(notice) => Some(notice),
-            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Timeout) => self.reader_failure(),
             Err(RecvTimeoutError::Disconnected) => Some(Notice::Failed(TransportError::Closed)),
         }
     }
@@ -103,14 +126,22 @@ impl Connection {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct Waker(SyncSender<Notice>);
+
+impl Waker {
+    /// Con el canal lleno no hace falta: el dueño ya tiene avisos que atender.
+    pub fn wake(&self) {
+        let _ = self.0.try_send(Notice::Wake);
+    }
+}
+
 impl Drop for Connection {
     fn drop(&mut self) {
-        // Primero el canal: el hilo podría estar esperando sitio en él.
+        // Sin canal, el hilo de lectura termina en cuanto quiera avisar de algo. No se
+        // le espera: en Windows, cerrar no lo despierta y tardaría hasta 5 segundos.
         self.notices = None;
         self.writer.close();
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
     }
 }
 

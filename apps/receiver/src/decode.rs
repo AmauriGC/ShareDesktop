@@ -1,10 +1,10 @@
 use std::{sync::Arc, time::Instant};
 
 use sharedesktop_protocol::VideoFrame;
-use sharedesktop_transport::{latency_us, now_us};
 use sharedesktop_video::{Decoder, OpenH264Decoder, VideoError};
 
 use crate::{
+    done::Confirmations,
     latest::{Image, Latest},
     sequence::SequenceTracker,
     stats::{SharedWindow, Stage},
@@ -26,6 +26,7 @@ pub struct VideoPipeline {
     image: Image,
     stats: SharedWindow,
     output: Option<Output>,
+    confirmations: Confirmations,
 }
 
 impl VideoPipeline {
@@ -33,6 +34,7 @@ impl VideoPipeline {
         size: (usize, usize),
         stats: SharedWindow,
         output: Option<Output>,
+        confirmations: Confirmations,
     ) -> Result<Self, VideoError> {
         Ok(Self {
             size,
@@ -41,42 +43,48 @@ impl VideoPipeline {
             image: Image::default(),
             stats,
             output,
+            confirmations,
         })
     }
 
     /// Procesa un cuadro. Devuelve `true` si hay que pedir un cuadro clave.
     pub fn on_frame(&mut self, frame: &VideoFrame) -> Result<bool, VideoError> {
-        let transport_us = latency_us(frame.sent_us, now_us());
+        let received = Instant::now();
         let step = self.tracker.on_frame(frame.sequence, frame.keyframe);
-        {
-            let mut stats = self.stats.lock();
-            stats.record_frame(frame.data.len(), &step);
-            stats.record(Stage::Transport, transport_us);
-        }
+        self.stats.lock().record_frame(frame.data.len(), &step);
         if !step.usable {
+            self.confirmations.done(frame.sequence, false, received);
             return Ok(step.request_keyframe);
         }
 
         let start = Instant::now();
         let decoded = self.decoder.decode(&frame.data, &mut self.image.frame);
-        let decode_us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let decode_us = micros(start);
         if !matches!(decoded, Ok(true)) {
             // Un cuadro dañado no cierra la sesión: se espera al próximo clave.
             self.stats.lock().record_decode_error();
             self.tracker.lose_sync();
+            self.confirmations.done(frame.sequence, false, received);
             self.decoder = new_decoder(self.size)?;
             return Ok(true);
         }
 
-        self.image.timestamp_us = frame.timestamp_us;
+        self.image.sequence = frame.sequence;
+        self.image.received = Some(received);
         let mut replaced = false;
         if let Some(output) = &self.output {
             let image = std::mem::take(&mut self.image);
+            self.confirmations.handed_over(frame.sequence, received);
             (self.image, replaced) = output.latest.publish(image);
+            if let (true, Some(unseen)) = (replaced, self.image.received) {
+                self.confirmations.done(self.image.sequence, false, unseen);
+            }
             // Si reemplazó a otra, el aviso anterior sigue pendiente.
             if !replaced {
                 (output.notify)();
             }
+        } else {
+            self.confirmations.done(frame.sequence, true, received);
         }
         let mut stats = self.stats.lock();
         stats.record(Stage::Decode, decode_us);
@@ -84,10 +92,14 @@ impl VideoPipeline {
             stats.record_replaced();
         }
         if self.output.is_none() {
-            stats.record(Stage::Total, latency_us(frame.timestamp_us, now_us()));
+            stats.record(Stage::Receiver, micros(received));
         }
         Ok(step.request_keyframe)
     }
+}
+
+fn micros(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
 fn new_decoder((width, height): (usize, usize)) -> Result<Box<dyn Decoder>, VideoError> {

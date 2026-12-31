@@ -1,18 +1,44 @@
-use std::{net::TcpListener, process::ExitCode};
+use std::{error::Error, net::TcpListener, process::ExitCode};
 
-use sharedesktop_host::{LISTEN_ADDR, Options, Pattern, screen_capture, serve};
+use sharedesktop_host::{
+    Options, Pattern, Reach, choose_address, local_network, pair, screen_capture, serve,
+};
+use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
+use sharedesktop_transport::parse_address;
 use sharedesktop_video::{Content, FrameSource, SourceError, check_size};
 
-const USAGE: &str = "Uso: sharedesktop-host [OPCIÓN]
+const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
   --resolucion ANCHOxALTO  patrón de prueba de ese tamaño (1280x720 si no se indica)
   --pantalla N             envía la pantalla N
-  --listar-pantallas       muestra las pantallas y termina";
+  --red [DIRECCIÓN]        escucha en la red local, no solo en este equipo
+  --emparejar              muestra un código para un equipo nuevo; con --pantalla o
+                           --resolucion, comparte al terminar
+  --listar-pantallas       muestra las pantallas y termina
+  --listar-equipos         muestra los equipos emparejados y termina
+  --olvidar HUELLA         olvida un equipo y termina";
+
+const DEFAULT_SOURCE: Source = Source::Pattern {
+    width: 1280,
+    height: 720,
+};
+
+#[derive(Debug, PartialEq)]
+enum Command {
+    Share {
+        /// Sin valor solo se empareja.
+        source: Option<Source>,
+        reach: Reach,
+        pair: bool,
+    },
+    ListScreens,
+    ListPeers,
+    Forget(String),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Command {
+enum Source {
     Pattern { width: usize, height: usize },
     Screen(u32),
-    List,
 }
 
 fn main() -> ExitCode {
@@ -24,38 +50,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let opened = match command {
-        Command::List => list_screens().map(|()| None),
-        Command::Pattern { width, height } => open_pattern(width, height).map(Some),
-        Command::Screen(number) => screen_capture()
-            .and_then(|mut capture| capture.open(Some(number)))
-            .map(Some),
-    };
-    let mut source = match opened {
-        Ok(Some(source)) => source,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("No se pudo empezar: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let listener = match TcpListener::bind(LISTEN_ADDR) {
-        Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("No se pudo escuchar en {LISTEN_ADDR}: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut options = Options::default();
-    if matches!(command, Command::Screen(_)) {
-        options.content = Content::Screen;
-        println!(
-            "Aviso: cualquier programa de este equipo puede ver la pantalla mientras el host esté abierto."
-        );
-    }
-    let (width, height) = source.size();
-    println!("Esperando un receptor en {LISTEN_ADDR}, video de {width}x{height}");
-    match serve(&listener, source.as_mut(), &options) {
+    match execute(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("El host se detuvo: {error}");
@@ -64,8 +59,90 @@ fn main() -> ExitCode {
     }
 }
 
-fn open_pattern(width: usize, height: usize) -> Result<Box<dyn FrameSource>, SourceError> {
-    Ok(Box::new(Pattern::new(width, height)?))
+fn execute(command: Command) -> Result<(), Box<dyn Error>> {
+    if command == Command::ListScreens {
+        return Ok(list_screens()?);
+    }
+    let store = Store::open(data_dir()?)?;
+    match command {
+        Command::ListScreens => Ok(()),
+        Command::ListPeers => {
+            println!("{}", store.describe_peers()?);
+            Ok(())
+        }
+        Command::Forget(fingerprint) => {
+            let peer = store.forget(&fingerprint)?;
+            println!(
+                "Olvidado: {:?}. Si está viendo la pantalla ahora mismo, cierra también el host",
+                peer.name
+            );
+            Ok(())
+        }
+        Command::Share {
+            source,
+            reach,
+            pair,
+        } => share(&store, source, reach, pair),
+    }
+}
+
+fn share(
+    store: &Store,
+    source: Option<Source>,
+    reach: Reach,
+    pair_first: bool,
+) -> Result<(), Box<dyn Error>> {
+    let listen = choose_address(reach, &*local_network())?;
+    let addr = listen.addr;
+    let listener = TcpListener::bind(addr)
+        .map_err(|error| format!("no se pudo escuchar en {addr}: {error}"))?;
+    for note in &listen.notes {
+        println!("{note}");
+    }
+    let on_this_computer = addr.ip().is_loopback();
+    let connect = if on_this_computer {
+        String::new()
+    } else {
+        format!(" --conectar {addr}")
+    };
+
+    // Nunca a la vez: mientras hay un código a la vista no se comparte nada.
+    if pair_first {
+        let name = pair(&listener, store, &computer_name(), |code| {
+            println!(
+                "En el otro equipo ejecuta: sharedesktop-receiver{connect} --emparejar\n\n    \
+                 Código: {}\n\nVale {} segundos y {ATTEMPTS} intentos",
+                code.reveal(),
+                CODE_LIFETIME.as_secs()
+            );
+        })?;
+        println!("Emparejado con {name:?}. A partir de ahora puede ver esta pantalla");
+    }
+    let Some(source) = source else {
+        return Ok(());
+    };
+    if store.peers()?.iter().all(|peer| !peer.can_view_us) {
+        println!(
+            "Aviso: todavía no hay equipos emparejados que puedan conectarse; usa --emparejar"
+        );
+    }
+
+    let mut options = Options::default();
+    let mut source: Box<dyn FrameSource> = match source {
+        Source::Pattern { width, height } => {
+            Box::new(Pattern::new(width, height).map_err(SourceError::from)?)
+        }
+        Source::Screen(number) => {
+            options.content = Content::Screen;
+            screen_capture()?.open(Some(number))?
+        }
+    };
+    let (width, height) = source.size();
+    println!("Esperando un receptor en {addr}, video de {width}x{height}");
+    if !on_this_computer {
+        println!("En el otro equipo ejecuta: sharedesktop-receiver{connect}");
+    }
+    Ok(serve(&listener, store, source.as_mut(), &options)?)
 }
 
 fn list_screens() -> Result<(), SourceError> {
@@ -86,37 +163,65 @@ fn list_screens() -> Result<(), SourceError> {
     Ok(())
 }
 
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
-    let mut command = None;
+fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let mut args = args.peekable();
+    let (mut source, mut reach, mut pair, mut alone) = (None, None, false, None);
+    let mut count = 0;
     while let Some(flag) = args.next() {
-        let new = match flag.as_str() {
-            "--listar-pantallas" => Command::List,
-            "--pantalla" => args
-                .next()
-                .and_then(|value| value.parse().ok())
-                .map(Command::Screen)
-                .ok_or("--pantalla necesita un número; mira --listar-pantallas")?,
-            "--resolucion" => parse_size(&args.next().unwrap_or_default())?,
+        count += 1;
+        let repeated = match flag.as_str() {
+            "--pantalla" => {
+                let number = args
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .ok_or("--pantalla necesita un número; mira --listar-pantallas")?;
+                source.replace(Source::Screen(number)).is_some()
+            }
+            "--resolucion" => source
+                .replace(parse_size(&args.next().unwrap_or_default())?)
+                .is_some(),
+            "--red" => {
+                let value = match args.next_if(|value| !value.starts_with("--")) {
+                    Some(address) => Reach::Address(parse_address(&address)?),
+                    None => Reach::LocalNetwork,
+                };
+                reach.replace(value).is_some()
+            }
+            "--emparejar" => std::mem::replace(&mut pair, true),
+            "--listar-pantallas" => alone.replace(Command::ListScreens).is_some(),
+            "--listar-equipos" => alone.replace(Command::ListPeers).is_some(),
+            "--olvidar" => {
+                let help = "--olvidar necesita una huella; mira --listar-equipos";
+                let fingerprint = args.next().ok_or(help)?;
+                alone.replace(Command::Forget(fingerprint)).is_some()
+            }
             _ => return Err(format!("Opción desconocida: {flag}")),
         };
-        if command.replace(new).is_some() {
-            return Err("Usa una sola opción".into());
+        if repeated {
+            return Err(format!(
+                "{flag} no se puede combinar con otra igual o parecida"
+            ));
         }
     }
-    Ok(command.unwrap_or(Command::Pattern {
-        width: 1280,
-        height: 720,
-    }))
+    match alone {
+        Some(command) if count == 1 => Ok(command),
+        Some(_) => Err("--listar-pantallas, --listar-equipos y --olvidar van solas".into()),
+        None => Ok(Command::Share {
+            source: source.or((!pair).then_some(DEFAULT_SOURCE)),
+            reach: reach.unwrap_or(Reach::ThisComputer),
+            pair,
+        }),
+    }
 }
 
-fn parse_size(value: &str) -> Result<Command, String> {
+fn parse_size(value: &str) -> Result<Source, String> {
     let (width, height) = value
         .split_once('x')
         .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)))
         .ok_or("--resolucion necesita un valor como 1920x1080")?;
     check_size(width, height)
         .map_err(|error| format!("{error}. Usa medidas pares, de 64x64 a 3840x2160"))?;
-    Ok(Command::Pattern { width, height })
+    Ok(Source::Pattern { width, height })
 }
 
 #[cfg(test)]
@@ -127,24 +232,45 @@ mod tests {
         parse_args(args.iter().map(ToString::to_string))
     }
 
+    fn share(source: Option<Source>, reach: Reach, pair: bool) -> Result<Command, String> {
+        Ok(Command::Share {
+            source,
+            reach,
+            pair,
+        })
+    }
+
     #[test]
     fn opciones() {
-        assert_eq!(
-            parse(&[]),
-            Ok(Command::Pattern {
-                width: 1280,
-                height: 720
-            })
-        );
-        assert_eq!(
-            parse(&["--resolucion", "1920x1080"]),
-            Ok(Command::Pattern {
-                width: 1920,
-                height: 1080
-            })
-        );
-        assert_eq!(parse(&["--pantalla", "2"]), Ok(Command::Screen(2)));
-        assert_eq!(parse(&["--listar-pantallas"]), Ok(Command::List));
+        use Reach::{Address, LocalNetwork, ThisComputer};
+        let screen = Some(Source::Screen(2));
+        let size = Source::Pattern {
+            width: 1920,
+            height: 1080,
+        };
+        for (args, expected) in [
+            // Sin --red, solo este equipo.
+            (&[][..], share(Some(DEFAULT_SOURCE), ThisComputer, false)),
+            (
+                &["--resolucion", "1920x1080"],
+                share(Some(size), ThisComputer, false),
+            ),
+            (&["--pantalla", "2"], share(screen, ThisComputer, false)),
+            (&["--emparejar"], share(None, ThisComputer, true)),
+            (
+                &["--red", "--pantalla", "2"],
+                share(screen, LocalNetwork, false),
+            ),
+            (
+                &["--red", "192.168.0.10", "--emparejar", "--pantalla", "2"],
+                share(screen, Address("192.168.0.10:7420".parse().unwrap()), true),
+            ),
+            (&["--listar-pantallas"], Ok(Command::ListScreens)),
+            (&["--listar-equipos"], Ok(Command::ListPeers)),
+            (&["--olvidar", "1a2b"], Ok(Command::Forget("1a2b".into()))),
+        ] {
+            assert_eq!(parse(args), expected, "{args:?}");
+        }
         for bad in [
             &["--otra"][..],
             &["--resolucion"],
@@ -156,6 +282,12 @@ mod tests {
             &["--pantalla"],
             &["--pantalla", "-1"],
             &["--pantalla", "1", "--resolucion", "1920x1080"],
+            &["--red", "8.8.8.8"],
+            &["--red", "0.0.0.0"],
+            &["--red", "100.100.1.1"],
+            &["--red", "--red"],
+            &["--olvidar"],
+            &["--listar-equipos", "--red"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }

@@ -8,9 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sharedesktop_protocol::{DisplayMode, MAX_CONTROL_LEN, ProtocolError};
+use sharedesktop_protocol::{DisplayMode, Hello, Message, MessageKind, ProtocolError, Role};
 use sharedesktop_transport::{
-    HANDSHAKE_TIMEOUT, TcpTransport, Transport, TransportError, client_handshake, server_handshake,
+    HANDSHAKE_TIMEOUT, TcpTransport, Transport, TransportError, client_handshake, receive_hello,
+    reject, send_welcome,
 };
 
 const MODE: DisplayMode = DisplayMode {
@@ -23,17 +24,23 @@ fn pair() -> (TcpStream, TcpTransport) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (server, _) = listener.accept().unwrap();
-    (client, TcpTransport::new(server).unwrap())
+    (client, TcpTransport::new(server, Role::Host).unwrap())
+}
+
+fn receive(server: &mut TcpTransport) -> Result<Hello, TransportError> {
+    server.set_deadline(Some(Instant::now() + HANDSHAKE_TIMEOUT));
+    receive_hello(server)
 }
 
 #[test]
 fn saludo_correcto() {
     let (client, mut server) = pair();
     let client = thread::spawn(move || {
-        let mut client = TcpTransport::new(client).unwrap();
+        let mut client = TcpTransport::new(client, Role::Receiver).unwrap();
         client_handshake(&mut client, "prueba".into(), MODE)
     });
-    let (hello, _) = server_handshake(&mut server, |hello| Ok(hello.mode)).unwrap();
+    let hello = receive(&mut server).unwrap();
+    send_welcome(&mut server, hello.mode).unwrap();
     assert_eq!(hello.name, "prueba");
     assert_eq!(client.join().unwrap().unwrap(), MODE);
 }
@@ -41,13 +48,13 @@ fn saludo_correcto() {
 #[test]
 fn version_distinta_recibe_reject_con_motivo() {
     let (mut client, mut server) = pair();
-    // Hello de la versión 3, con un contenido que la versión 2 no entiende.
-    client.write_all(&[1, 0, 0, 0, 4, 0, 3, 255, 255]).unwrap();
-    let result = server_handshake(&mut server, |hello| Ok(hello.mode));
+    // Hello de la versión 2, que no enviaba la versión mínima.
+    client.write_all(&[1, 0, 0, 0, 4, 0, 2, 255, 255]).unwrap();
+    let result = receive(&mut server);
     assert!(matches!(
         result,
         Err(TransportError::Protocol(ProtocolError::UnsupportedVersion(
-            3
+            2
         )))
     ));
     drop(server);
@@ -58,7 +65,8 @@ fn version_distinta_recibe_reject_con_motivo() {
     let reason = String::from_utf8_lossy(&reply[6..]);
     assert_eq!(
         reason,
-        "versión de protocolo 3 no compatible; se necesita la 2"
+        "un equipo usa la versión 2 del protocolo y el otro la 3; \
+         actualiza ShareDesktop en el de la versión menor"
     );
 }
 
@@ -67,13 +75,9 @@ fn reject_llega_al_receptor_como_error() {
     let (client, mut server) = pair();
     let host = thread::spawn(move || {
         server.recv().unwrap();
-        server
-            .send(&sharedesktop_protocol::Message::Reject {
-                reason: "ocupado".into(),
-            })
-            .unwrap();
+        reject(&mut server, "ocupado").unwrap();
     });
-    let mut client = TcpTransport::new(client).unwrap();
+    let mut client = TcpTransport::new(client, Role::Receiver).unwrap();
     let result = client_handshake(&mut client, "prueba".into(), MODE);
     assert!(matches!(result, Err(TransportError::Rejected(reason)) if reason == "ocupado"));
     host.join().unwrap();
@@ -92,7 +96,7 @@ fn saludo_lento_se_corta_en_el_plazo_total() {
         }
     });
     let start = Instant::now();
-    let result = server_handshake(&mut server, |hello| Ok(hello.mode));
+    let result = receive(&mut server);
     assert!(matches!(result, Err(TransportError::Timeout)), "{result:?}");
     assert!(start.elapsed() >= HANDSHAKE_TIMEOUT - Duration::from_millis(100));
     assert!(start.elapsed() < HANDSHAKE_TIMEOUT + Duration::from_secs(2));
@@ -103,7 +107,7 @@ fn saludo_lento_se_corta_en_el_plazo_total() {
 #[test]
 fn longitud_excesiva_cierra_con_error() {
     let (mut client, mut server) = pair();
-    let len = u32::try_from(MAX_CONTROL_LEN + 1).unwrap().to_be_bytes();
+    let len = u32::try_from(4 * 1024 + 1).unwrap().to_be_bytes();
     client
         .write_all(&[1, len[0], len[1], len[2], len[3]])
         .unwrap();
@@ -111,6 +115,26 @@ fn longitud_excesiva_cierra_con_error() {
         server.recv(),
         Err(TransportError::Protocol(ProtocolError::TooLong { .. }))
     ));
+}
+
+#[test]
+fn el_host_no_acepta_video_ni_mensajes_suyos() {
+    for kind in [
+        MessageKind::VideoFrame,
+        MessageKind::Welcome,
+        MessageKind::PairKey,
+    ] {
+        let (mut client, mut server) = pair();
+        client.write_all(&[kind as u8, 0, 0, 0, 1, 0]).unwrap();
+        assert!(matches!(
+            server.recv(),
+            Err(TransportError::Protocol(ProtocolError::NotAllowed(_)))
+        ));
+    }
+    let (client, mut server) = pair();
+    server.send(&Message::RequestKeyframe).unwrap();
+    let mut client = TcpTransport::new(client, Role::Receiver).unwrap();
+    assert!(client.recv().is_err());
 }
 
 #[test]

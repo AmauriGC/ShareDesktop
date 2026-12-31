@@ -1,7 +1,9 @@
 //! Lógica del receptor: se conecta al host, decodifica el video, lo muestra y
 //! mide los tiempos.
 
+mod connect;
 mod decode;
+mod done;
 mod latest;
 mod scale;
 mod sequence;
@@ -15,12 +17,15 @@ use std::{
     time::Duration,
 };
 
-use sharedesktop_transport::TransportError;
+use sharedesktop_security::Store;
+use sharedesktop_transport::{DEFAULT_PORT, TransportError};
 
+pub use connect::pair;
 pub use stats::{Counters, Stage, StageTimes, Summary};
 pub use window::run_windowed;
 
-pub const HOST_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7420);
+/// Host de este mismo equipo.
+pub const LOCAL_HOST: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), DEFAULT_PORT);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options {
@@ -29,7 +34,9 @@ pub struct Options {
 }
 
 /// Recibe y decodifica sin abrir ventana. Sirve para pruebas y mediciones.
-pub fn run(addr: SocketAddr, options: &Options) -> Result<Summary, TransportError> {
+pub fn run(addr: SocketAddr, store: &Store, options: &Options) -> Result<Summary, TransportError> {
     let stop = AtomicBool::new(false);
-    session::run_session(addr, options, &Default::default(), &stop, |_| None)
+    session::run_session(addr, store, options, &Default::default(), &stop, |_, _| {
+        None
+    })
 }

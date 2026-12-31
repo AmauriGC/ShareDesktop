@@ -9,8 +9,8 @@ use std::{
     time::Instant,
 };
 
-use sharedesktop_protocol::DisplayMode;
-use sharedesktop_transport::{TransportError, latency_us, now_us};
+use sharedesktop_security::Store;
+use sharedesktop_transport::TransportError;
 use softbuffer::{Context, Surface};
 use winit::{
     application::ApplicationHandler,
@@ -24,22 +24,27 @@ use winit::{
 use crate::{
     Options,
     decode::Output,
+    done::Confirmations,
     latest::{Image, Latest},
     scale::Scaler,
-    session::run_session,
+    session::{Session, run_session},
     stats::{SharedWindow, Stage, Summary},
 };
 
 /// Avisos de la sesión, que va en otro hilo, para la ventana.
 #[derive(Debug)]
 enum Event {
-    Connected(DisplayMode),
+    Connected(Session, Confirmations),
     NewImage,
     Ended,
 }
 
 /// Muestra el video en una ventana. Debe llamarse desde el hilo principal.
-pub fn run_windowed(addr: SocketAddr, options: &Options) -> Result<Summary, TransportError> {
+pub fn run_windowed(
+    addr: SocketAddr,
+    store: &Store,
+    options: &Options,
+) -> Result<Summary, TransportError> {
     let event_loop = EventLoop::<Event>::with_user_event()
         .build()
         .map_err(internal)?;
@@ -50,18 +55,25 @@ pub fn run_windowed(addr: SocketAddr, options: &Options) -> Result<Summary, Tran
     let session = {
         let proxy = event_loop.create_proxy();
         let (stop, latest, stats) = (Arc::clone(&stop), Arc::clone(&latest), stats.clone());
-        let options = *options;
+        let (store, options) = (store.clone(), *options);
         std::thread::Builder::new()
             .name("sesion".into())
             .spawn(move || {
-                let result = run_session(addr, &options, &stats, &stop, |mode| {
-                    send(&proxy, Event::Connected(mode));
-                    let proxy = proxy.clone();
-                    Some(Output {
-                        latest,
-                        notify: Box::new(move || send(&proxy, Event::NewImage)),
-                    })
-                });
+                let result = run_session(
+                    addr,
+                    &store,
+                    &options,
+                    &stats,
+                    &stop,
+                    |session, confirmations| {
+                        send(&proxy, Event::Connected(session, confirmations.clone()));
+                        let proxy = proxy.clone();
+                        Some(Output {
+                            latest,
+                            notify: Box::new(move || send(&proxy, Event::NewImage)),
+                        })
+                    },
+                );
                 send(&proxy, Event::Ended);
                 result
             })?
@@ -70,7 +82,6 @@ pub fn run_windowed(addr: SocketAddr, options: &Options) -> Result<Summary, Tran
     let mut app = App {
         latest,
         stats,
-        same_computer: addr.ip().to_canonical().is_loopback(),
         view: None,
         error: None,
     };
@@ -100,8 +111,6 @@ fn send(proxy: &EventLoopProxy<Event>, event: Event) {
 struct App {
     latest: Arc<Latest>,
     stats: SharedWindow,
-    /// El host es este mismo equipo y podría estar capturando esta ventana.
-    same_computer: bool,
     view: Option<View>,
     error: Option<String>,
 }
@@ -112,6 +121,7 @@ struct View {
     scaler: Scaler,
     /// Imagen en pantalla, para volver a dibujarla al cambiar el tamaño.
     image: Option<Image>,
+    confirmations: Confirmations,
 }
 
 impl ApplicationHandler<Event> for App {
@@ -119,13 +129,15 @@ impl ApplicationHandler<Event> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
-            Event::Connected(mode) => match View::new(event_loop, mode, self.same_computer) {
-                Ok(view) => {
-                    view.window.request_redraw();
-                    self.view = Some(view);
+            Event::Connected(session, confirmations) => {
+                match View::new(event_loop, session, confirmations) {
+                    Ok(view) => {
+                        view.window.request_redraw();
+                        self.view = Some(view);
+                    }
+                    Err(error) => self.fail(event_loop, &*error),
                 }
-                Err(error) => self.fail(event_loop, &*error),
-            },
+            }
             Event::NewImage => {
                 if let Some(view) = &self.view {
                     view.window.request_redraw();
@@ -174,8 +186,11 @@ impl App {
 impl View {
     fn new(
         event_loop: &ActiveEventLoop,
-        mode: DisplayMode,
-        same_computer: bool,
+        Session {
+            mode,
+            same_computer,
+        }: Session,
+        confirmations: Confirmations,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let screen = event_loop
             .primary_monitor()
@@ -208,6 +223,7 @@ impl View {
             surface,
             scaler: Scaler::default(),
             image: None,
+            confirmations,
         })
     }
 
@@ -255,14 +271,15 @@ impl View {
 
         // Volver a dibujar la misma imagen no cuenta como cuadro.
         if let (true, Some(image)) = (is_new, &self.image) {
-            let total = latency_us(image.timestamp_us, now_us());
+            let received = image.received.unwrap_or(start);
+            self.confirmations.done(image.sequence, true, received);
             let micros = |from: Instant, to: Instant| {
                 u64::try_from((to - from).as_micros()).unwrap_or(u64::MAX)
             };
             let mut stats = stats.lock();
             stats.record(Stage::Convert, micros(start, converted));
             stats.record(Stage::Draw, micros(converted, Instant::now()));
-            stats.record(Stage::Total, total);
+            stats.record(Stage::Receiver, micros(received, Instant::now()));
         }
         Ok(())
     }

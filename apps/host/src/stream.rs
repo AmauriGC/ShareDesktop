@@ -1,9 +1,11 @@
 use std::{
+    collections::VecDeque,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
-use sharedesktop_protocol::{DisplayMode, Message, VideoFrame};
+use sharedesktop_protocol::{DisplayMode, FrameDone, Message, VideoFrame};
 use sharedesktop_transport::{Connection, Notice, TransportError, now_us};
 use sharedesktop_video::{
     Captured, Content, Encoded, Encoder, FrameSource, I420Frame, OpenH264Encoder, SourceError,
@@ -27,6 +29,9 @@ const REFINE_AFTER_KEYFRAME: u32 = 15;
 /// Sin acceso durante más tiempo se envía negro: quien bloquea su equipo espera
 /// que su escritorio deje de verse.
 const BLANK_AFTER: Duration = Duration::from_secs(1);
+/// Cuadros sin confirmar que se recuerdan. Un receptor que no confirma no debe
+/// hacer crecer la memoria.
+const MAX_UNCONFIRMED: usize = 256;
 
 /// Estado de la fuente al conectarse un receptor.
 pub struct Prepared {
@@ -40,6 +45,8 @@ pub struct Prepared {
 pub enum End {
     Limit,
     Peer(String),
+    /// Otra conexión del mismo equipo ocupa su lugar.
+    Replaced,
     Resized,
     Source(SourceError),
 }
@@ -60,6 +67,8 @@ pub struct Stream<'a> {
     refine_left: u32,
     refining: bool,
     prepared: Option<Timing>,
+    /// Cuadros enviados sin confirmar, con el instante en que se capturaron.
+    unconfirmed: VecDeque<(u64, Instant)>,
     pub sequence: u64,
     pub skipped: u64,
     pub repeated: u64,
@@ -96,6 +105,7 @@ impl<'a> Stream<'a> {
                 captured: Instant::now(),
                 ..timing
             }),
+            unconfirmed: VecDeque::new(),
             sequence: 0,
             skipped: 0,
             repeated: 0,
@@ -108,11 +118,15 @@ impl<'a> Stream<'a> {
         connection: &mut Connection,
         pacer: &mut Pacer,
         max_frames: Option<u64>,
+        replaced: &AtomicBool,
     ) -> Result<End, TransportError> {
         let mut next_ping = Instant::now() + PING_INTERVAL;
         while max_frames.is_none_or(|max| self.sequence < max) {
             // En Windows `sleep` usa un temporizador más preciso que esperar en el canal.
             thread::sleep(pacer.until_due(Instant::now()));
+            if replaced.load(Ordering::Relaxed) {
+                return Ok(End::Replaced);
+            }
 
             for _ in 0..MAX_NOTICES_PER_FRAME {
                 match connection.poll() {
@@ -124,6 +138,8 @@ impl<'a> Stream<'a> {
                         self.encoder.request_keyframe();
                         self.resend = true;
                     }
+                    Some(Notice::FrameDone(done, at)) => self.confirm(done, at),
+                    Some(Notice::Wake) => {}
                     Some(Notice::Bye(reason)) => return Ok(End::Peer(reason)),
                     Some(Notice::Failed(error)) => return Err(error),
                 }
@@ -225,6 +241,20 @@ impl<'a> Stream<'a> {
         Ok(())
     }
 
+    /// Cada confirmación vale también para los cuadros anteriores.
+    fn confirm(&mut self, done: FrameDone, at: Instant) {
+        while let Some(&(sequence, captured)) = self.unconfirmed.front() {
+            if sequence > done.sequence {
+                return;
+            }
+            if sequence == done.sequence && done.shown {
+                let total = at.saturating_duration_since(captured);
+                self.stages.total.record(micros(total));
+            }
+            self.unconfirmed.pop_front();
+        }
+    }
+
     /// Envía la imagen actual, que cuenta desde `start`.
     fn send(&mut self, connection: &mut Connection, start: Instant) -> Result<(), TransportError> {
         let image = if self.blank {
@@ -234,7 +264,6 @@ impl<'a> Stream<'a> {
         } else {
             return Ok(());
         };
-        let timestamp_us = now_us().saturating_sub(micros(start.elapsed()));
         let begin = Instant::now();
         let encoded = self
             .encoder
@@ -248,8 +277,6 @@ impl<'a> Stream<'a> {
 
         let message = Message::VideoFrame(VideoFrame {
             sequence: self.sequence,
-            timestamp_us,
-            sent_us: now_us(),
             keyframe,
             data: std::mem::take(&mut self.data),
         });
@@ -257,6 +284,10 @@ impl<'a> Stream<'a> {
         if let Message::VideoFrame(frame) = message {
             self.data = frame.data;
         }
+        if self.unconfirmed.len() == MAX_UNCONFIRMED {
+            self.unconfirmed.pop_front();
+        }
+        self.unconfirmed.push_back((self.sequence, start));
         self.sequence += 1;
         self.resend = false;
         self.refine_left = match (self.blank, keyframe) {

@@ -84,7 +84,14 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 
 `adb reverse` solo transporta TCP. Se usa TCP con `TCP_NODELAY` en ambos casos. Si hay retraso, los cuadros se descartan antes de codificarlos: en H.264 no se puede tirar uno ya codificado sin dañar los siguientes. Si se pierde uno codificado, el receptor ignora los demás hasta el próximo cuadro clave y envía `RequestKeyframe`. Si las pérdidas en Wi-Fi causan tirones, se agrega QUIC detrás del trait `Transport`.
 
-En la red local: TLS y emparejamiento con código.
+Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emparejados:
+
+- Cada equipo tiene una clave Ed25519 propia, en su carpeta de datos. TLS usa claves públicas directas (RFC 7250), sin certificados ni autoridades. La huella es el SHA-256 de la clave pública.
+- **Emparejar**: el host muestra un código de 6 dígitos y el receptor lo escribe. SPAKE2 lo comprueba sin revelarlo, y la confirmación incluye las dos huellas y un valor único de la conexión TLS (RFC 9266). Con alguien en medio, no coincide. El código dura 2 minutos, vale una vez y admite 3 intentos.
+- El campo ALPN separa emparejar y ver la pantalla. Los permisos «puede ver mi pantalla» y «puedo ver la suya» son independientes.
+- Sin `--red` solo se escucha en `127.0.0.1`. Con ella, en **una** dirección privada: la del Wi-Fi o el cable, no la de una VPN. Las direcciones públicas y `100.64.0.0/10` se rechazan.
+- Un hilo lee y otro escribe. Ninguno espera a la red con el estado de TLS bloqueado.
+- El retraso total lo mide el host con su reloj, desde que captura hasta que el receptor confirma.
 
 ### 6. Captura: un trait para todos los sistemas
 
@@ -122,8 +129,10 @@ Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y 
 - **Red**: algunas redes Wi-Fi aíslan a los clientes entre sí.
 - **Android**: requiere activar la depuración USB.
 - **Patentes de H.264**: son independientes de la licencia del código (OpenH264 es BSD-2-Clause). Hay que revisarlas antes de distribuir binarios.
-- **Pantalla visible en el propio equipo**: hasta tener el emparejamiento de la tarea 004, cualquier programa del mismo equipo puede conectarse a `127.0.0.1:7420` y ver la pantalla mientras el host está abierto con `--pantalla`. El host lo avisa al arrancar.
-- **Decodificador en C++**: Rust no protege de un fallo de OpenH264 ante datos dañados. Además, puede reservar memoria según lo que declare el video, antes de que el receptor compruebe el tamaño. Es aceptable en `127.0.0.1`; hay que revisarlo antes de abrir la red local.
+- **`spake2` no tiene auditoría** y su documentación avisa de que probablemente no resiste ataques por tiempo. Las alternativas revisadas tampoco declaran una. Lo compensa que el código es aleatorio, de un solo uso y con 3 intentos.
+- **Clave privada en Windows**: se guarda en un archivo con los permisos del perfil del usuario. Pueden leerla sus otros programas, los administradores y quien copie el disco. Más adelante, cifrarla con DPAPI.
+- **Sin cifrado poscuántico**: `rustls` marca por eso como obsoleto su proveedor `ring`. No es un fallo actual; solo importaría si alguien guarda el tráfico hoy para descifrarlo dentro de años. La alternativa es `aws-lc-rs`.
+- **Decodificador en C++**: Rust no protege de un fallo de OpenH264 ante datos dañados, y puede reservar memoria según lo que declare el video, antes de que el receptor compruebe el tamaño. El video solo llega de un host emparejado y TLS impide alterarlo por el camino, así que el riesgo se limita a un host propio comprometido.
 - **Licencias**: [XDisplay](https://github.com/HyntixHQ/XDisplay) hace algo parecido con Rust y EVDI, pero es AGPLv3. Sirve de referencia; copiar su código obligaría a respetar esa licencia.
 
 ## Pendiente de decidir

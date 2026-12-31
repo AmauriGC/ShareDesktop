@@ -1,12 +1,15 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use std::time::Instant;
+
 use sharedesktop_video::I420Frame;
 
 #[derive(Debug, Default)]
 pub struct Image {
     pub frame: I420Frame,
-    /// Cuándo empezó a generarse en el host.
-    pub timestamp_us: u64,
+    pub sequence: u64,
+    /// Cuándo llegó completo.
+    pub received: Option<Instant>,
 }
 
 /// Pasa la imagen decodificada más reciente a la ventana. Si la ventana va
@@ -52,10 +55,11 @@ impl Latest {
 mod tests {
     use super::*;
 
-    fn image(timestamp_us: u64) -> Image {
+    fn image(sequence: u64) -> Image {
         Image {
             frame: I420Frame::new(64, 64).unwrap(),
-            timestamp_us,
+            sequence,
+            received: None,
         }
     }
 
@@ -67,10 +71,10 @@ mod tests {
         assert!(!latest.publish(image(1)).1);
         let (unseen, replaced) = latest.publish(image(2));
         assert!(replaced);
-        assert_eq!(unseen.timestamp_us, 1);
+        assert_eq!(unseen.sequence, 1);
 
         let shown = latest.take().unwrap();
-        assert_eq!(shown.timestamp_us, 2);
+        assert_eq!(shown.sequence, 2);
         assert!(latest.take().is_none());
         latest.recycle(shown);
         let (spare, replaced) = latest.publish(image(3));

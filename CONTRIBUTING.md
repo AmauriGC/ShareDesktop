@@ -25,6 +25,40 @@ Para comprobarlo, mide el códec y compara con el Informe de `docs/tareas/002-pr
 cargo run --release -p sharedesktop-video --example medir_codec
 ```
 
+### Ubuntu
+
+Hacen falta un compilador de C y C++, NASM, git y Rust:
+
+```
+sudo apt update
+sudo apt install build-essential nasm git curl
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
+
+La versión de Rust la indica `rust-toolchain.toml` y se descarga sola. Para compilar solo el receptor:
+
+```
+cargo build --release -p sharedesktop-receiver
+```
+
+## Probar entre dos equipos
+
+Con los dos en la misma red. En el host, la primera vez:
+
+```
+sharedesktop-host --red --emparejar --pantalla 1
+```
+
+Muestra un código y el comando exacto para el receptor, que será como este:
+
+```
+sharedesktop-receiver --conectar DIRECCIÓN:7420 --emparejar
+sharedesktop-receiver --conectar DIRECCIÓN:7420
+```
+
+Las siguientes veces no hace falta `--emparejar`. Los dos programas tienen `--listar-equipos` y `--olvidar HUELLA`. Las claves están en `%LOCALAPPDATA%\ShareDesktop` en Windows y en `~/.local/share/sharedesktop` en Linux: no las copies entre equipos ni las subas al repositorio.
+
 ## Flujo diario
 
 1. Actualiza: `git switch main` y `git pull --ff-only`.
@@ -51,7 +85,7 @@ Los cambios triviales (documentación, erratas) pueden ir directo a `main`.
 | `ci` | Integración continua |
 | `chore` | Mantenimiento |
 
-Ámbitos sugeridos: `protocolo`, `transporte`, `video`, `windows`, `linux`, `android`, `host`, `receptor`.
+Ámbitos sugeridos: `protocolo`, `transporte`, `seguridad`, `video`, `windows`, `linux`, `android`, `host`, `receptor`.
 
 ## Verificaciones
 

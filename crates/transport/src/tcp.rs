@@ -1,18 +1,21 @@
 use std::{
     io::{self, Read, Write},
-    net::{Shutdown, SocketAddr, TcpStream},
+    net::{Shutdown, TcpStream},
     time::{Duration, Instant},
 };
 
-use sharedesktop_protocol::{HEADER_LEN, Header, Message, decode, encode};
+use sharedesktop_protocol::{HEADER_LEN, Header, Message, Role, decode, encode};
 
 use crate::{Transport, TransportError};
 
 /// Plazo para enviar o recibir un mensaje completo.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// TCP sin cifrar. Solo para las pruebas del protocolo: los programas usan
+/// [`TlsTransport`](crate::TlsTransport).
 #[derive(Debug)]
 pub struct TcpTransport {
+    role: Role,
     stream: TcpStream,
     deadline: Option<Instant>,
     send_buf: Vec<u8>,
@@ -20,18 +23,16 @@ pub struct TcpTransport {
 }
 
 impl TcpTransport {
-    pub fn new(stream: TcpStream) -> Result<Self, TransportError> {
+    /// `role` es el de este lado.
+    pub fn new(stream: TcpStream, role: Role) -> Result<Self, TransportError> {
         stream.set_nodelay(true)?;
         Ok(Self {
+            role,
             stream,
             deadline: None,
             send_buf: Vec::new(),
             recv_buf: Vec::new(),
         })
-    }
-
-    pub fn connect(addr: SocketAddr, timeout: Duration) -> Result<Self, TransportError> {
-        Self::new(TcpStream::connect_timeout(&addr, timeout)?)
     }
 
     fn message_deadline(&self) -> Instant {
@@ -44,24 +45,14 @@ impl Transport for TcpTransport {
     fn send(&mut self, message: &Message) -> Result<(), TransportError> {
         encode(message, &mut self.send_buf)?;
         let deadline = self.message_deadline();
-        let mut pending = self.send_buf.as_slice();
-        while !pending.is_empty() {
-            self.stream.set_write_timeout(Some(remaining(deadline)?))?;
-            match self.stream.write(pending) {
-                Ok(0) => return Err(TransportError::Closed),
-                Ok(written) => pending = &pending[written..],
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        Ok(())
+        write_all(&self.stream, &self.send_buf, deadline)
     }
 
     fn recv(&mut self) -> Result<Message, TransportError> {
         let deadline = self.message_deadline();
         let mut header = [0; HEADER_LEN];
         read_exact(&mut self.stream, &mut header, deadline)?;
-        let header = Header::parse(header)?;
+        let header = Header::parse(header, self.role)?;
         self.recv_buf.resize(header.len, 0);
         read_exact(&mut self.stream, &mut self.recv_buf, deadline)?;
         Ok(decode(header.kind, &self.recv_buf)?)
@@ -73,6 +64,7 @@ impl Transport for TcpTransport {
 
     fn try_clone(&self) -> Result<Box<dyn Transport>, TransportError> {
         Ok(Box::new(Self {
+            role: self.role,
             stream: self.stream.try_clone()?,
             deadline: self.deadline,
             send_buf: Vec::new(),
@@ -86,7 +78,25 @@ impl Transport for TcpTransport {
     }
 }
 
-fn remaining(deadline: Instant) -> Result<Duration, TransportError> {
+/// Escribe todo antes del plazo.
+pub fn write_all(
+    mut stream: &TcpStream,
+    mut pending: &[u8],
+    deadline: Instant,
+) -> Result<(), TransportError> {
+    while !pending.is_empty() {
+        stream.set_write_timeout(Some(remaining(deadline)?))?;
+        match stream.write(pending) {
+            Ok(0) => return Err(TransportError::Closed),
+            Ok(written) => pending = &pending[written..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
+pub fn remaining(deadline: Instant) -> Result<Duration, TransportError> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err(TransportError::Timeout);
