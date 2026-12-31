@@ -1,7 +1,7 @@
 use std::{error::Error, net::TcpListener, process::ExitCode};
 
 use sharedesktop_host::{
-    DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, local_network, pair,
+    Codec, DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, local_network, pair,
     screen_capture, serve,
 };
 use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
@@ -14,6 +14,7 @@ const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
   --red [DIRECCIÓN]        escucha en la red local, no solo en este equipo
   --emparejar              muestra un código para un equipo nuevo; con --pantalla o
                            --resolucion, comparte al terminar
+  --codificador CUÁL       auto (la GPU si funciona), gpu o cpu; auto si no se indica
   --en-vuelo N             cuadros sin confirmar antes de omitir, de 1 a 60; para medir
   --diagnostico            muestra los mensajes internos del códec
   --listar-pantallas       muestra las pantallas y termina
@@ -36,6 +37,7 @@ enum Command {
         pair: bool,
         in_flight: usize,
         diagnostics: bool,
+        codec: Codec,
     },
     ListScreens,
     ListPeers,
@@ -91,10 +93,12 @@ fn execute(command: Command) -> Result<(), Box<dyn Error>> {
             pair,
             in_flight,
             diagnostics,
+            codec,
         } => {
             let options = Options {
                 max_in_flight: in_flight,
                 diagnostics,
+                codec,
                 ..Options::default()
             };
             share(&store, source, reach, pair, options)
@@ -182,7 +186,7 @@ fn list_screens() -> Result<(), SourceError> {
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args.peekable();
     let (mut source, mut reach, mut pair, mut alone) = (None, None, false, None);
-    let (mut in_flight, mut diagnostics) = (None, false);
+    let (mut in_flight, mut diagnostics, mut codec) = (None, false, None);
     let mut count = 0;
     while let Some(flag) = args.next() {
         count += 1;
@@ -215,6 +219,15 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     ))?;
                 in_flight.replace(limit).is_some()
             }
+            "--codificador" => {
+                let value = match args.next().as_deref() {
+                    Some("auto") => Codec::Auto,
+                    Some("gpu") => Codec::Gpu,
+                    Some("cpu") => Codec::Cpu,
+                    _ => return Err("--codificador necesita auto, gpu o cpu".into()),
+                };
+                codec.replace(value).is_some()
+            }
             "--diagnostico" => std::mem::replace(&mut diagnostics, true),
             "--listar-pantallas" => alone.replace(Command::ListScreens).is_some(),
             "--listar-equipos" => alone.replace(Command::ListPeers).is_some(),
@@ -240,6 +253,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             pair,
             in_flight: in_flight.unwrap_or(DEFAULT_IN_FLIGHT),
             diagnostics,
+            codec: codec.unwrap_or(Codec::Auto),
         }),
     }
 }
@@ -269,6 +283,7 @@ mod tests {
             pair,
             in_flight: DEFAULT_IN_FLIGHT,
             diagnostics: false,
+            codec: Codec::Auto,
         })
     }
 
@@ -298,13 +313,14 @@ mod tests {
                 share(screen, Address("192.168.0.10:7420".parse().unwrap()), true),
             ),
             (
-                &["--en-vuelo", "3", "--diagnostico"],
+                &["--en-vuelo", "3", "--diagnostico", "--codificador", "cpu"],
                 Ok(Command::Share {
                     source: Some(DEFAULT_SOURCE),
                     reach: ThisComputer,
                     pair: false,
                     in_flight: 3,
                     diagnostics: true,
+                    codec: Codec::Cpu,
                 }),
             ),
             (&["--listar-pantallas"], Ok(Command::ListScreens)),
@@ -329,6 +345,9 @@ mod tests {
             &["--red", "100.100.1.1"],
             &["--red", "--red"],
             &["--en-vuelo"],
+            &["--codificador"],
+            &["--codificador", "otro"],
+            &["--codificador", "gpu", "--codificador", "cpu"],
             &["--en-vuelo", "0"],
             &["--en-vuelo", "61"],
             &["--diagnostico", "--diagnostico"],

@@ -1,7 +1,9 @@
 //! Único sitio donde el host elige según el sistema operativo.
 
 use sharedesktop_transport::LocalNetwork;
-use sharedesktop_video::{ScreenCapture, SourceError};
+use sharedesktop_video::{EncoderSettings, ScreenCapture, SourceError, VideoError};
+
+use crate::encoder::Hardware;
 
 #[cfg(windows)]
 pub fn screen_capture() -> Result<Box<dyn ScreenCapture>, SourceError> {
@@ -13,6 +15,20 @@ pub fn screen_capture() -> Result<Box<dyn ScreenCapture>, SourceError> {
 #[cfg(not(windows))]
 pub fn screen_capture() -> Result<Box<dyn ScreenCapture>, SourceError> {
     Err(SourceError::Failed(
+        "todavía no está disponible en este sistema".into(),
+    ))
+}
+
+#[cfg(windows)]
+pub fn hardware_encoder(settings: &EncoderSettings) -> Result<Hardware, VideoError> {
+    let encoder = sharedesktop_platform_windows::HardwareEncoder::new(settings)?;
+    let name = format!("GPU ({})", encoder.name());
+    Ok((Box::new(encoder), name))
+}
+
+#[cfg(not(windows))]
+pub fn hardware_encoder(_: &EncoderSettings) -> Result<Hardware, VideoError> {
+    Err(VideoError::Codec(
         "todavía no está disponible en este sistema".into(),
     ))
 }

@@ -74,9 +74,10 @@ Hay que consultar `AvailableSourceTypes` en ejecución. KDE tiene un [reporte](h
 - Sin cuadros B, con ajustes de baja latencia y cuadros clave a petición.
 - PC, primer paso: OpenH264 por software, detrás de los traits `Encoder` y `Decoder`. Se compila con el proyecto, sin instalar bibliotecas, y funciona igual en el CI de Windows y Linux.
 - Captura de pantalla: modo pantalla de OpenH264 con hasta 4 hilos. El texto se mantiene estable a cualquier velocidad y ocupa la mitad o menos que con el modo cámara, a cambio de unos 3 dB menos con texto lento. El patrón usa el modo cámara con un hilo. Mediciones en la [tarea 003](tareas/003-captura-windows.md).
-- PC, después: FFmpeg y la GPU, detrás de los mismos traits.
+- Host Windows con GPU: Media Foundation y el codificador del controlador, sin instalar nada. Perfil Baseline, porque con los otros OpenH264 retiene la imagen al decodificar. Corre en un hilo propio con plazo: si falla o no responde, se sigue con OpenH264. Mediciones en la [tarea 005a](tareas/005a-gpu-windows.md).
+- Cuadros clave periódicos: uno por minuto. TCP no pierde cuadros y el receptor pide uno cuando lo necesita.
+- Linux, después: la GPU, detrás de los mismos traits.
 - Color: BT.709 de rango limitado en todo el recorrido.
-- Host Windows: Intel Quick Sync (`h264_qsv`) con `async_depth=1` y sin cuadros B. Comparar su latencia con `libx264` en modo `ultrafast` y `zerolatency` antes de fijarlo.
 - Android: `MediaCodec`, con modo de baja latencia desde Android 11 cuando el equipo lo admite.
 - HEVC y AV1 se evalúan después de medir.
 
@@ -128,7 +129,7 @@ Objetivo de latencia de extremo a extremo a 1080p60: menos de 50 ms por cable y 
 
 ## Riesgos
 
-- **GPU**: el codificador disponible depende del modelo. Hace falta alternativa por CPU.
+- **GPU**: el codificador disponible depende del modelo. Solo se probó con Intel; la alternativa por CPU está siempre.
 - **Red**: algunas redes Wi-Fi aíslan a los clientes entre sí.
 - **Android**: requiere activar la depuración USB.
 - **Patentes de H.264**: son independientes de la licencia del código (OpenH264 es BSD-2-Clause). Hay que revisarlas antes de distribuir binarios.
