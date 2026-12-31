@@ -1,6 +1,6 @@
 # 000 - Workspace inicial y CI
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `build/workspace-inicial`
 - Depende de: ninguna
 
@@ -37,7 +37,7 @@ Tener una base de Rust que compile y se verifique sola en Windows y Linux.
 - [x] `cargo test` pasa.
 - [x] `cargo run -p sharedesktop-host` y `cargo run -p sharedesktop-receiver` muestran nombre y versión.
 - [x] `CLAUDE.md` menciona `docs/tareas/README.md`.
-- [ ] CI en verde en Windows y Linux (se comprueba después del push).
+- [x] CI en verde en Windows y Linux (se comprueba después del push).
 
 ## Informe
 
@@ -59,7 +59,7 @@ Ninguno en el alcance. Detalles que la tarea no fijaba:
 
 ### Complicaciones
 
-El equipo no tiene Rust ni las Build Tools de Visual Studio. Se verificó con un Rust portátil en una carpeta temporal, sin instalar nada en el sistema. Usa el destino `x86_64-pc-windows-gnu`; el CI de Windows usará normalmente MSVC, que aquí no se probó.
+El equipo no tiene Rust ni las Build Tools de Visual Studio. Se verificó con un Rust portátil en una carpeta temporal, sin instalar nada en el sistema. Usa el destino `x86_64-pc-windows-gnu`; el CI de Windows usará normalmente MSVC, que aquí no se probó en local.
 
 ### Verificaciones (comando y resultado)
 
@@ -73,9 +73,10 @@ En Windows 11 con Rust 1.101.0 (`windows-gnu`):
 - Lints, en una copia temporal: clippy rechaza `unwrap()`, `expect()` y `unsafe` en código normal, y acepta `unwrap()` y `expect()` en pruebas.
 - `rustup toolchain install` sin argumentos: usa `rust-toolchain.toml`, como necesita el CI.
 
+En GitHub Actions, con Rust 1.101.0: [ejecución en verde](https://github.com/AmauriGC/ShareDesktop/actions/runs/52902237174) en Windows (MSVC) y Linux.
+
 ### Pendientes, dudas e ideas
 
-- El CI no se ha ejecutado: requiere push y PR. Su casilla queda vacía. Tampoco se probó en Linux.
 - Para desarrollar en este equipo hay que instalar Rust y, para el destino MSVC, las Build Tools de C++.
 
 ## Revisión
