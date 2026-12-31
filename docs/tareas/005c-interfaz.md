@@ -66,7 +66,7 @@ Instaladores, bandeja, inicio con el sistema, búsqueda automática de equipos y
 - [x] Un nombre de equipo o un tema con HTML dentro se muestra como texto.
 - [x] El texto reducido en la ventana de video se ve suavizado, con su coste medido.
 - [x] Se puede usar entera con teclado.
-- [ ] Compila en Windows y en el CI de Linux; fmt, clippy y test sin errores.
+- [x] Compila en Windows y en el CI de Linux; fmt, clippy y test sin errores.
 - [ ] El usuario la vio y le gusta.
 - [ ] El usuario la usó entre sus dos laptops.
 
@@ -134,7 +134,7 @@ A tamaño real no se toca la imagen.
 | Cambiar los temas y las opciones de Apariencia, cerrar y volver a abrir | Se aplican al momento y se conservan |
 | HTML en un nombre de equipo (página de ejemplo) y en un tema importado (aplicación real) | Se muestra o se rechaza como texto |
 | Capturas de la página con datos inventados, con los siete temas y a 1180 y 520 píxeles de ancho | Siguen el prototipo |
-| CI de Linux | Pendiente al escribir esto |
+| CI | Pasa en Ubuntu y Windows |
 
 No se usó `--red`, no se instaló nada en el equipo ni se capturó el escritorio.
 
