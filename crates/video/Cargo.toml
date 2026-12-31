@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 openh264.workspace = true
+# Solo para los nombres de una opción que `openh264` no vuelve a exportar.
+openh264-sys2.workspace = true
 
 [lints]
 workspace = true

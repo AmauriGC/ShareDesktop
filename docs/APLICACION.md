@@ -75,7 +75,7 @@ Una sola aplicación gráfica para Windows y Linux. La consola sigue existiendo 
 
 ## Apariencia personalizable
 
-Hay un prototipo navegable, que guarda el autor. Se copiará en `docs/` al empezar la tarea 005. Es una guía de aspecto y opciones, no código para copiar.
+El prototipo aprobado está en [`docs/diseno/`](diseno/README.md). Es la guía de aspecto y opciones.
 
 | Grupo | Opciones |
 |---|---|
@@ -130,9 +130,14 @@ Esto debe quedar preparado en la tarea 004, que ya modifica el saludo.
 - Un `CHANGELOG.md` con lo nuevo, lo corregido y lo que cambia para el usuario.
 - Antes de cada versión: instalar encima de la anterior, abrir la configuración antigua y conectar con un equipo sin actualizar.
 
-## Tecnología de la interfaz: por decidir
+## Tecnología de la interfaz: Tauri, por confirmar en el plan de la 005c
 
-Candidatas: egui, Slint y Tauri. Se compararán en el plan de la tarea de la interfaz por licencia, aspecto, facilidad para cambiar el tema en marcha, consumo, accesibilidad, Wayland y tamaño del instalador. El video sigue en su ventana nativa con cualquiera.
+El diseño aprobado ya está hecho con HTML y CSS, y se apoya en transparencias, desenfoque, animaciones y temas que cambian en marcha. Con Tauri se aprovecha casi tal cual, su licencia es MIT o Apache-2.0 y prepara instaladores para Windows y Linux. Con egui o Slint habría que rehacerlo.
+
+- Sin Node ni empaquetador: HTML, CSS y JavaScript sencillos, incluidos en el programa.
+- Nada se carga de Internet, tampoco las letras. Política de contenido estricta y permisos mínimos.
+- El video va en su ventana nativa y en otro proceso.
+- En contra: en Linux necesita WebKitGTK, que se instala con el paquete. Hay que probarlo en la laptop Ubuntu y en Wayfire.
 
 ## Orden de trabajo
 

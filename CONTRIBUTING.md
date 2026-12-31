@@ -57,6 +57,12 @@ sharedesktop-receiver --conectar DIRECCIÓN:7420 --emparejar
 sharedesktop-receiver --conectar DIRECCIÓN:7420
 ```
 
+Al terminar la sesión, el host resume el retraso y separa lo omitido **por codificar** (capturar, convertir y codificar) de lo omitido **por la red**. `--en-vuelo N` cambia cuántos cuadros sin confirmar se admiten y `--diagnostico` muestra los mensajes internos del códec. Para comparar límites con redes simuladas, sin salir de este equipo:
+
+```
+cargo run --release -p sharedesktop-host --example red_simulada
+```
+
 Las siguientes veces no hace falta `--emparejar`. Los dos programas tienen `--listar-equipos` y `--olvidar HUELLA`. Las claves están en `%LOCALAPPDATA%\ShareDesktop` en Windows y en `~/.local/share/sharedesktop` en Linux: no las copies entre equipos ni las subas al repositorio.
 
 ## Flujo diario

@@ -13,8 +13,8 @@ use std::{
 };
 
 use common::{connect, listen, paired};
-use sharedesktop_host::{Options, Summary, serve_one};
-use sharedesktop_protocol::{DisplayMode, Message};
+use sharedesktop_host::{DEFAULT_IN_FLIGHT, Options, Summary, serve_one};
+use sharedesktop_protocol::{DisplayMode, FrameDone, Message};
 use sharedesktop_transport::{TlsTransport, Transport, TransportError, client_handshake};
 use sharedesktop_video::{
     Captured, Content, Decoder, FrameSource, I420Frame, OpenH264Decoder, SourceError, Timing,
@@ -98,6 +98,9 @@ struct Client {
     transport: TlsTransport,
     decoder: OpenH264Decoder,
     image: I420Frame,
+    /// Confirma cada cuadro al recibirlo, como un receptor de verdad.
+    confirms: bool,
+    last: u64,
 }
 
 struct Seen {
@@ -135,6 +138,8 @@ fn start(test: &str, before: Vec<Event>) -> (Sender<Event>, Host, Result<Client,
         transport,
         decoder: OpenH264Decoder::new(mode.width.into(), mode.height.into()).unwrap(),
         image: I420Frame::default(),
+        confirms: true,
+        last: 0,
     });
     (sender, host, client)
 }
@@ -147,6 +152,10 @@ impl Client {
             match self.transport.recv() {
                 Ok(Message::VideoFrame(frame)) => {
                     self.decoder.decode(&frame.data, &mut self.image).unwrap();
+                    self.last = frame.sequence;
+                    if self.confirms {
+                        self.confirm();
+                    }
                     return Some(Seen {
                         keyframe: frame.keyframe,
                         luma: self.image.planes().y[320 * 90 + 160],
@@ -157,6 +166,17 @@ impl Client {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    /// Confirma todo lo recibido.
+    fn confirm(&mut self) {
+        self.transport.set_deadline(Some(Instant::now() + TIMEOUT));
+        let done = FrameDone {
+            sequence: self.last,
+            shown: false,
+            receiver_us: 0,
+        };
+        self.transport.send(&Message::FrameDone(done)).unwrap();
     }
 
     /// Cuadros hasta que el host deja de enviar.
@@ -217,7 +237,12 @@ fn pantalla_quieta_deja_de_enviar_y_repite_si_se_pide() {
     let summary = host.join().unwrap().unwrap();
     // La pantalla estuvo quieta unos 48 turnos, que no son omisiones. Solo pueden
     // perderse unos pocos por el primer cuadro, que tarda más con varios hilos.
-    assert!(summary.omitted < 20, "{} omitidos", summary.omitted);
+    assert!(
+        summary.omitted_encoding < 20,
+        "{}",
+        summary.omitted_encoding
+    );
+    assert_eq!(summary.omitted_network, 0);
     assert!(summary.repeated >= 31);
 }
 
@@ -324,4 +349,89 @@ fn una_pantalla_no_admitida_rechaza_la_conexion() {
     };
     assert!(reason.contains("girada"));
     assert!(host.join().unwrap().is_err());
+}
+
+/// Deja de confirmar y espera a que el host llegue al límite.
+fn fill(client: &mut Client) {
+    client.confirms = false;
+    let sent = client.until_quiet().len();
+    // Con el equipo cargado puede cumplirse antes el límite de tiempo.
+    assert!((1..=DEFAULT_IN_FLIGHT).contains(&sent), "{sent}");
+}
+
+#[test]
+fn con_el_limite_lleno_no_codifica_y_al_confirmar_envia_lo_mas_nuevo() {
+    let (events, host, client) = start("limite_lleno", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    fill(&mut client);
+    // Varias imágenes que nadie llega a ver.
+    for luma in [120, 140, 160, 180] {
+        events.send(Event::Image(luma)).unwrap();
+        thread::sleep(Duration::from_millis(60));
+    }
+    assert!(client.frame(Duration::from_millis(200)).is_none());
+
+    let start = Instant::now();
+    client.confirm();
+    client.confirms = true;
+    let frame = client.frame(TIMEOUT).unwrap();
+    // No espera al siguiente sondeo de la pantalla ni pasa por las intermedias.
+    assert!(start.elapsed() < Duration::from_millis(45), "{start:?}");
+    assert!(is(frame.luma, 180), "{}", frame.luma);
+    client.leave();
+    let summary = host.join().unwrap().unwrap();
+    assert!(summary.omitted_network > 10, "{}", summary.omitted_network);
+}
+
+#[test]
+fn un_error_de_decodificacion_con_el_limite_lleno_no_para_el_video() {
+    let (_events, host, client) = start("clave_con_limite", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    fill(&mut client);
+    client.request_keyframe();
+    let seen = client.until_quiet();
+    // Solo pasa el cuadro clave.
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].keyframe);
+    client.confirm();
+    client.confirms = true;
+    assert!(client.frame(TIMEOUT).is_some());
+    client.leave();
+    host.join().unwrap().unwrap();
+}
+
+#[test]
+fn el_negro_por_bloqueo_no_espera_a_la_red() {
+    let (events, host, client) = start("negro_con_limite", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    fill(&mut client);
+    let lost = Instant::now();
+    // Una imagen capturada y no enviada tampoco debe aparecer después.
+    events.send(Event::Image(180)).unwrap();
+    thread::sleep(Duration::from_millis(100));
+    events.send(Event::Lost).unwrap();
+    let black = client.frame(TIMEOUT).unwrap();
+    assert!(black.keyframe && is(black.luma, BLACK), "{}", black.luma);
+    assert!(lost.elapsed() < Duration::from_millis(1600));
+    client.confirm();
+    client.confirms = true;
+    assert!(client.until_quiet().is_empty());
+    client.leave();
+    host.join().unwrap().unwrap();
+}
+
+#[test]
+fn recuperar_la_pantalla_con_el_limite_lleno_no_acaba_en_negro() {
+    let (events, host, client) = start("recuperar_con_limite", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    fill(&mut client);
+    events.send(Event::Lost).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    events.send(Event::Image(180)).unwrap();
+    assert!(client.frame(Duration::from_millis(1300)).is_none());
+    client.confirm();
+    client.confirms = true;
+    assert!(is(client.frame(TIMEOUT).unwrap().luma, 180));
+    client.leave();
+    host.join().unwrap().unwrap();
 }

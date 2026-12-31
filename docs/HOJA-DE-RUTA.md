@@ -43,7 +43,9 @@ Se publican en GitHub Releases al crear una etiqueta `vX.Y.Z`. GitHub Actions co
 |---|---|---|
 | 003 | Captura en Windows | |
 | 004 | Red local con TLS y emparejamiento | |
-| 005 | Aplicación gráfica básica y archivo de configuración | |
+| 005a | Codificación por GPU en Windows | |
+| 005b | Núcleo de la aplicación: configuración, temas y control | |
+| 005c | Interfaz gráfica con el diseño aprobado y video suavizado | |
 | 006 | Releases e instaladores de Windows, Ubuntu y Arch | `v0.1.0` |
 | 007 | Monitor virtual en Windows | |
 | 008 | Pantalla de acomodo | `v0.2.0` |

@@ -1,6 +1,6 @@
 # 004 - Red local con cifrado y emparejamiento
 
-- Estado: en curso
+- Estado: en revisión
 - Rama: `feat/red-local`
 - Depende de: 003 terminada
 
@@ -73,15 +73,15 @@ Red del usuario: **las dos laptops en el mismo Wi-Fi**. Cada cuadro cruza el air
 - [x] Un equipo olvidado o desconocido no puede ver la pantalla.
 - [x] Sin `--red`, el host no es accesible desde otro equipo.
 - [x] Capacidades desconocidas se ignoran; hay una prueba.
-- [ ] Con una red lenta simulada, el retraso se mantiene acotado y no crece.
+- [x] Con una red lenta simulada, el retraso se mantiene acotado y no crece.
 - [x] Desconectar el Wi-Fi termina la sesión con un mensaje claro en ambos lados.
 - [ ] Mediciones entre los dos equipos anotadas.
-- [x] fmt, clippy y test sin errores en Windows y Linux.
+- [ ] fmt, clippy y test sin errores en Windows y Linux. (Parte A, comprobado; parte B, falta Linux)
 - [x] El usuario lo probó entre sus dos laptops.
 
 ## Informe
 
-Parte A, aprobada: identidad, TLS, emparejamiento, `--red`, protocolo 3 y límites. La parte B (límite de cuadros en vuelo, red lenta simulada y mediciones entre las dos laptops) sigue pendiente.
+Parte A, integrada: identidad, TLS, emparejamiento, `--red`, protocolo 3 y límites. Parte B, en revisión: control del retraso, en `feat/control-retraso`. Su Informe está al final. Faltan las mediciones entre las dos laptops, que hace el usuario.
 
 ### Qué se hizo
 
@@ -161,5 +161,83 @@ En un PR propio, después de integrar la parte A.
 
 - **Pruebas en Linux**: el CI del PR 5 las pasó completas en Ubuntu y en Windows.
 - **Mediciones entre los dos equipos**: las de arriba son de uso normal. Faltan los 60 s con texto y con animación, y la CPU de cada equipo. Van en la parte B.
-- Con mala red, el retraso puede crecer hasta tener la parte B.
-- Olvidar un equipo no corta una sesión que ya esté abierta; el programa lo avisa. Decidido: en la parte B se cortará en pocos segundos.
+- Olvidar un equipo no cortaba una sesión ya abierta. Resuelto en la parte B.
+
+## Informe de la parte B
+
+### Qué se hizo
+
+- **Límite en vuelo** (`flow.rs`): el host deja de codificar con 6 cuadros sin confirmar, o si el más antiguo lleva 150 ms. La confirmación lo despierta al momento y envía la imagen más nueva.
+- **Excepciones**: el cuadro clave pedido y el negro por bloqueo se envían aunque el límite esté lleno. Mientras espera, el host sigue vigilando la pantalla cada 50 ms para detectar el bloqueo.
+- **Omitidos por codificar y por la red**, separados en el resumen. «Por codificar» incluye capturar y convertir.
+- Nueva etapa **red**: enviar, viajar y volver, sin lo que tarda el receptor.
+- **Peso de los cuadros** en el resumen: normales, clave pedidos, periódicos y por cambio de escena.
+- **Olvidar un equipo** corta su sesión con un motivo claro. La lista se consulta cada segundo; si no se puede leer tres veces seguidas, también se corta.
+- Opciones `--en-vuelo N` y `--diagnostico`, y el ejemplo `red_simulada`.
+
+### Cambios respecto al plan y por qué
+
+- **Avisos de OpenH264: ya no sale ninguno**, salvo con `--diagnostico`. Tres se quitaron ajustando la configuración, y el video resultante es idéntico byte a byte. Los otros dos salían al iniciarse y necesitan una llamada `unsafe` en `crates/video`, que el usuario autorizó como única excepción. Está anotada en `CLAUDE.md`. Añade `openh264-sys2` como dependencia directa (BSD-2-Clause), que ya venía con `openh264`.
+- Los 150 ms cuentan desde que el cuadro sale del códec, no desde la captura: así miden solo la red y el receptor.
+- «Por la red» puede contar de más: si la pantalla cambió una sola vez durante la espera, cuenta todos los turnos perdidos.
+
+### Verificaciones (comando y resultado)
+
+| Comprobación | Resultado |
+|---|---|
+| `cargo fmt --check` y `cargo clippy --locked --all-targets -- -D warnings` | Sin errores en Windows |
+| Linux | **Sin comprobar**: ese objetivo no está instalado en este equipo. Lo hará el CI |
+| `cargo test --locked` | 134 pasan en Windows |
+| Red lenta simulada, 6 s | Retraso máximo de 292 ms. Quitando el límite a propósito, 3877 ms y la prueba falla |
+| Pausas simuladas de 300 ms | Mediana de 15 ms y máximo de 311 ms: tras cada pausa se vuelve a la imagen actual |
+| Programas reales en `127.0.0.1:7420`, con datos temporales | Emparejar, ver la pantalla y olvidar durante la sesión: cortada en 0,1 s |
+
+Hay pruebas del límite lleno con un cuadro clave pedido, con bloqueo, con bloqueo breve y con la ventana sin dibujar.
+
+**3, 4 y 6 en vuelo**, 1920x1200, 5 s por caso, red simulada con 3 ms por sentido (`red_simulada`). Total en ms, p50 / p99:
+
+| Red | 3 | 4 | 6 |
+|---|---|---|---|
+| Buena, 100 Mbps | 17 / 26 | 18 / 26 | 17 / 28 |
+| Con pausas de 80 ms cada segundo | 18 / 99 | 18 / 98 | 18 / 98 |
+| Omitidos con esas pausas | 10 | 5 | 0 |
+| Lenta, 8 Mbps | **127 / 169** | 167 / 214 | 179 / 285 |
+| Cuadros por segundo a 8 Mbps | 24 | 24 | 23 |
+
+Con una red lenta, 3 da menos retraso y los mismos cuadros. A cambio, omite algo más en las pausas cortas. Se deja 6 hasta medir en el Wi-Fi real.
+
+**Pantalla real**, 1920x1200, 9 s por caso, sin ventana, con host, receptor y navegador en este equipo:
+
+| Dato | Texto | Animación | Cambios de escena |
+|---|---|---|---|
+| Omitidos por codificar | **92** | **41** | 5 |
+| Omitidos por la red | 1 | 2 | 0 |
+| Codificar p50 / p99 (ms) | 12,7 / 35,4 | 12,8 / 17,0 | 7,9 / 13,6 |
+| Total p50 / p99 (ms) | 21,8 / 54,0 | 23,4 / 31,4 | 10,5 / 30,6 |
+| Mbps | 5,1 | 15,0 | 4,2 |
+| CPU del host, de un núcleo | 113 % | 163 % | 20 % |
+
+Son muestras cortas y con otras páginas que las de la 003, así que no se comparan con ella. El coste del cifrado es pequeño: enviar, que incluye cifrar, tarda unos 0,15 ms de mediana y 0,6 ms de p99.
+
+### Cuadros clave
+
+**El modo pantalla sí los inserta por su cuenta**, pero solo cuando cambia casi toda la imagen: 7 en 9 s alternando dos páginas distintas y ninguno con texto o animación.
+
+| Tipo | Peso medio | A 50 Mbps ocupa |
+|---|---|---|
+| Por cambio de escena | 356 KiB | 58 ms |
+| Periódico, con texto (uno cada 60 cuadros) | 178 KiB | 29 ms |
+| Normal, con texto | 9 KiB | 1,5 ms |
+
+- Los de cambio de escena son inevitables: la imagen es nueva y habría que enviarla igual.
+- **Los periódicos son un candidato para bajar el p99 por Wi-Fi.** Con texto son casi una cuarta parte de los datos. TCP no pierde cuadros y el receptor ya pide uno si lo necesita, así que podrían espaciarse mucho. No se cambió porque está fuera del alcance; habría que medirlo.
+
+### Recomendación sobre la GPU
+
+**Sí: la codificación por GPU debería ir antes que la aplicación gráfica**, con la medición por Wi-Fi pendiente de confirmarlo. En este equipo casi todo lo omitido es por codificar (92 de 93 cuadros con texto, el 17 % de los turnos), el p99 de codificar supera los 16,7 ms de un turno y el host gasta más de un núcleo. Si en el Wi-Fi domina «por la red», convendría empezar por los cuadros clave periódicos y el límite en vuelo.
+
+### Pendientes, dudas e ideas
+
+- **Mediciones entre las dos laptops**: 60 s con texto y 60 s con animación, con la CPU de cada equipo. Las ejecuta el usuario.
+- Elegir 3, 4 o 6 con los datos del Wi-Fi.
+- Si la red está atascada del todo, el negro o el corte por olvido pueden tardar hasta 5 s más: es el plazo para enviar un mensaje.

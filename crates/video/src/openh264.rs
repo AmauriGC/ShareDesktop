@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::{ffi::c_int, num::NonZeroUsize};
 
 use openh264::{
     OpenH264API,
@@ -9,10 +9,12 @@ use openh264::{
     },
     formats::{YUVSlices, YUVSource},
 };
+use openh264_sys2::{ENCODER_OPTION_TRACE_LEVEL, WELS_LOG_QUIET};
 
 use crate::{Decoder, Encoded, Encoder, I420Frame, VideoError, check_size};
 
-const KEYFRAME_INTERVAL: u32 = 60;
+/// Cuadros entre dos cuadros clave si nadie pide uno antes.
+pub const KEYFRAME_INTERVAL: u32 = 60;
 const BITRATE_720P: u32 = 10_000_000;
 const BITRATE_1080P: u32 = 20_000_000;
 /// Más hilos dejan menos núcleos para el resto y parten la imagen en más porciones.
@@ -37,6 +39,7 @@ pub enum Content {
 /// Codificador por software.
 pub struct OpenH264Encoder {
     raw: RawEncoder,
+    config: EncoderConfig,
     size: (usize, usize),
     started: bool,
     keyframe_requested: bool,
@@ -59,6 +62,14 @@ impl OpenH264Encoder {
         Self::with_threads(width, height, frames_per_second, content, threads)
     }
 
+    /// Muestra en la consola todo lo que OpenH264 cuenta. Hay que llamarla antes de
+    /// codificar.
+    pub fn with_diagnostics(mut self) -> Result<Self, VideoError> {
+        self.raw =
+            RawEncoder::with_api_config(OpenH264API::from_source(), self.config.debug(true))?;
+        Ok(self)
+    }
+
     /// Como `new`, con un número de hilos entre 1 y 4. Sirve para comparar.
     pub fn with_threads(
         width: usize,
@@ -75,6 +86,7 @@ impl OpenH264Encoder {
         };
         // El perfil Baseline no tiene cuadros B, que obligarían a retener imágenes.
         let threads = threads.clamp(1, MAX_THREADS) as u16;
+        let camera = content == Content::Camera;
         let mut config = EncoderConfig::new()
             .usage_type(match content {
                 Content::Camera => UsageType::CameraVideoRealTime,
@@ -86,20 +98,47 @@ impl OpenH264Encoder {
             .max_frame_rate(FrameRate::from_hz(frames_per_second))
             .intra_frame_period(IntraFramePeriod::from_num_frames(KEYFRAME_INTERVAL))
             .skip_frames(false)
-            // Si no, inserta cuadros clave por su cuenta, que pesan mucho más. El modo
-            // pantalla la activa de todos modos: ahí solo ocurre si cambia casi todo.
-            .scene_change_detect(false)
+            // Con ella inserta cuadros clave por su cuenta, que pesan mucho más. El modo
+            // pantalla la exige, y no admite las otras dos. OpenH264 lo corrige solo,
+            // pero con un aviso en la consola por cada una.
+            .scene_change_detect(!camera)
+            .adaptive_quantization(camera)
+            .background_detection(camera)
             .num_threads(threads)
             .vui(VuiConfig::bt709());
         if threads > 1 {
             config = config.max_slice_len(MAX_SLICE_BYTES);
         }
+        let mut raw = RawEncoder::with_api_config(OpenH264API::from_source(), config)?;
+        silence(&mut raw)?;
         Ok(Self {
-            raw: RawEncoder::with_api_config(OpenH264API::from_source(), config)?,
+            raw,
+            config,
             size: (width, height),
             started: false,
             keyframe_requested: false,
         })
+    }
+}
+
+/// Calla los avisos que OpenH264 escribe en la consola mientras se inicia. La
+/// configuración solo los apaga después, cuando ya salieron.
+#[allow(unsafe_code)]
+fn silence(raw: &mut RawEncoder) -> Result<(), VideoError> {
+    let mut level: c_int = WELS_LOG_QUIET;
+    // SAFETY: `raw` ya creó su codificador y es la única referencia a él. OpenH264
+    // admite esta opción antes de iniciarse, lee un `int` de `level`, que vive más que
+    // la llamada, y no guarda el puntero. El nivel de avisos no afecta al video.
+    let result = unsafe {
+        raw.raw_api()
+            .set_option(ENCODER_OPTION_TRACE_LEVEL, (&raw mut level).cast())
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(VideoError::Codec(format!(
+            "no se pudieron silenciar los avisos: {result}"
+        )))
     }
 }
 

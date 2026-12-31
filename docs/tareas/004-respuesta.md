@@ -140,3 +140,21 @@ Lo del plan, más lo decidido después de la prueba:
 - Avisos de OpenH264 solo en un modo de diagnóstico.
 - Comprobar si el modo pantalla inserta cuadros clave por su cuenta y cuánto pesan.
 - Recomendar con datos si la codificación por GPU debe ir antes que la aplicación gráfica.
+
+## Revisión de la parte B, ronda 1
+
+Revisada por lectura del control del retraso, los cortes, el códec y el Informe. El planificador no ejecutó las pruebas.
+
+- El límite no puede dejar parado el video: el cuadro clave y el negro lo saltan, y todo cuadro procesado se confirma.
+- Mientras espera a la red se sigue vigilando la pantalla, así que un bloqueo no queda oculto por un Wi-Fi lento. Buen detalle.
+- La prueba de red lenta demuestra lo que importa: con límite, 292 ms como máximo; sin él, 3877 ms.
+- No hay cambios obligatorios.
+
+### Decisiones
+
+1. **`unsafe` en `crates/video`**: el usuario lo autorizó, solo para esa llamada que silencia los avisos de OpenH264, con `// SAFETY:`. Anotar la excepción en `CLAUDE.md`.
+2. **Integrar antes de medir en el Wi-Fi**: sí. Es mejor que lo que hay en `main`, y el valor de 6 se ajusta después con `--en-vuelo`. La 004 sigue "en revisión" hasta tener las mediciones, que hará el usuario.
+3. **GPU antes que la interfaz**: sí. En el equipo del usuario casi todo lo omitido es por codificar. Ver la tarea 005a.
+4. **Cuadros clave periódicos**: espaciarlos es buena idea. Va en la 005a, porque afecta a los dos codificadores.
+
+Revisión B1: aprobada para integrar con el CI en verde
