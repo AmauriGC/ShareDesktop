@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Permite probar una rama sin abrir un PR.
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ring::{
+use aws_lc_rs::{
     hkdf, hmac,
     rand::{SecureRandom, SystemRandom},
 };

@@ -76,7 +76,7 @@ Red del usuario: **las dos laptops en el mismo Wi-Fi**. Cada cuadro cruza el air
 - [ ] Con una red lenta simulada, el retraso se mantiene acotado y no crece.
 - [x] Desconectar el Wi-Fi termina la sesión con un mensaje claro en ambos lados.
 - [ ] Mediciones entre los dos equipos anotadas.
-- [ ] fmt, clippy y test sin errores en Windows y Linux.
+- [x] fmt, clippy y test sin errores en Windows y Linux.
 - [x] El usuario lo probó entre sus dos laptops.
 
 ## Informe
@@ -145,10 +145,21 @@ En 166 s de uso mixto: 5124 cuadros, 0 saltos, 0 errores y 1,3 Mbps de media.
 
 La mediana cumple el objetivo de menos de 80 ms por Wi-Fi; el p99 no, y es el trabajo de la parte B. Se omitieron 532 cuadros. El detalle está en `004-respuesta.md`.
 
+### Cambio de `ring` por `aws-lc-rs`
+
+En un PR propio, después de integrar la parte A.
+
+- `aws-lc-rs` 1.20.0 sustituye a `ring` en `rustls` y en `crates/security`. Ya no hay ningún aviso silenciado. Licencias permisivas: ISC, Apache-2.0, MIT y BSD-3-Clause.
+- El intercambio de claves pasa a ser X25519MLKEM768; hay una prueba.
+- **Lo guardado sigue sirviendo**: se emparejó con los programas anteriores y se conectó con los nuevos sin repetirlo, también con un lado nuevo y otro anterior. Las claves no cambiaron. Queda una prueba automática con una clave de ejemplo del RFC 8032.
+- 120 pruebas pasan en Windows.
+- `ring` sigue escrito en `Cargo.lock` porque es una dependencia opcional de otros crates, pero no se compila: `cargo tree -i ring` no encuentra nada.
+- **Falta comprobar en la laptop Ubuntu** que compila sin instalar nada más. La documentación dice que CMake no hace falta, pero el CI no lo demuestra: sus equipos ya lo traen instalado.
+- El CI admite `workflow_dispatch`. GitHub solo lo ofrece cuando el cambio está en `main`.
+
 ### Pendientes, dudas e ideas
 
-- **Pruebas en Linux**: lo que el usuario pegó de `cargo test --locked` en Ubuntu no muestra fallos, pero está cortado. El resultado completo lo da el CI; la casilla se marca cuando termine.
+- **Pruebas en Linux**: el CI del PR 5 las pasó completas en Ubuntu y en Windows.
 - **Mediciones entre los dos equipos**: las de arriba son de uso normal. Faltan los 60 s con texto y con animación, y la CPU de cada equipo. Van en la parte B.
 - Con mala red, el retraso puede crecer hasta tener la parte B.
 - Olvidar un equipo no corta una sesión que ya esté abierta; el programa lo avisa. Decidido: en la parte B se cortará en pocos segundos.
-- Decidido: cambiar `ring` por `aws-lc-rs` y agregar `workflow_dispatch` al CI, en un PR propio después de integrar la parte A.

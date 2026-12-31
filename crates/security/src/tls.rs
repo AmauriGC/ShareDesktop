@@ -15,7 +15,7 @@ use rustls::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
     },
     crypto::{
-        CryptoProvider, WebPkiSupportedAlgorithms, ring, verify_tls13_signature_with_raw_key,
+        CryptoProvider, WebPkiSupportedAlgorithms, aws_lc_rs, verify_tls13_signature_with_raw_key,
     },
     pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime},
     server::{
@@ -87,11 +87,7 @@ pub fn peer_fingerprint(connection: &CommonState) -> Option<Fingerprint> {
 }
 
 fn parts() -> (Arc<CryptoProvider>, Arc<AnyIdentity>) {
-    #[expect(
-        deprecated,
-        reason = "solo avisa de que ring no tiene intercambio poscuántico; ver docs/ARQUITECTURA.md"
-    )]
-    let provider = ring::default_provider();
+    let provider = aws_lc_rs::default_provider();
     let algorithms = provider.signature_verification_algorithms;
     (Arc::new(provider), Arc::new(AnyIdentity { algorithms }))
 }
