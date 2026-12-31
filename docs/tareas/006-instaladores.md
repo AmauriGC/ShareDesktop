@@ -1,6 +1,6 @@
 # 006 - Instaladores
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/instaladores`
 - Depende de: 005c, integrada
 

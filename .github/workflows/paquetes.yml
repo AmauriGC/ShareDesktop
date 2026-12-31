@@ -7,8 +7,6 @@ name: Paquetes
 on:
   push:
     tags: ["v*"]
-    # Temporal: se quita antes de integrar.
-    branches: [fix/instaladores-claros]
   workflow_dispatch:
 
 permissions:
