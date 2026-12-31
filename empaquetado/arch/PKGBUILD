@@ -1,0 +1,34 @@
+# Maintainer: AmauriGC <AmauriGC@users.noreply.github.com>
+# Experimental: todavía no se ha probado en un equipo real.
+# El flujo de los paquetes sustituye lo que va entre arrobas.
+
+_version=@VERSION@
+pkgname=sharedesktop
+pkgver=${_version//-/}
+pkgrel=1
+pkgdesc='Comparte tu pantalla o usa este equipo como pantalla'
+arch=('x86_64')
+url='https://github.com/AmauriGC/ShareDesktop'
+license=('MIT')
+# Desde libx11, son las que la ventana de video carga al abrirse.
+depends=('gcc-libs' 'glibc' 'gtk3' 'webkit2gtk-4.1'
+         'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+makedepends=('cargo' 'git' 'nasm')
+# OpenH264 es C++ enlazado dentro de Rust, y con LTO no se entienden.
+options=('!lto' '!debug')
+source=("$pkgname::@ORIGEN@"
+        '@LICENCIAS@')
+sha256sums=('SKIP'
+            '@SUMA@')
+
+build() {
+  cd "$pkgname"
+  export CARGO_TARGET_DIR=target
+  cargo build --release --locked -p sharedesktop -p sharedesktop-host -p sharedesktop-receiver
+}
+
+package() {
+  cd "$pkgname"
+  bash empaquetado/linux/colocar.sh target/release "$srcdir/LICENCIAS.txt" "$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

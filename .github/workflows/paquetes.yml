@@ -1,0 +1,354 @@
+# Compila, empaqueta y prueba los instaladores, y los deja en un borrador de release.
+# Nunca publica nada. Se inicia con una etiqueta `vX.Y.Z` o a mano.
+#
+# No debe ejecutarse desde un PR: usa un secreto y un permiso de escritura.
+name: Paquetes
+
+on:
+  push:
+    tags: ["v*"]
+    # TEMPORAL, mientras dura la tarea 006: GitHub no ofrece iniciar a mano un flujo que
+    # todavía no está en `main`. Con esto se prueba todo menos el borrador.
+    branches: [feat/instaladores]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paquetes-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NASM_VERSION: 2.16.03
+  NASM_SHA256: 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
+  CARGO_ABOUT_VERSION: 0.9.3
+  CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+
+jobs:
+  version:
+    name: Versión
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Leer la versión y compararla con la etiqueta
+        id: version
+        run: |
+          version=$(bash empaquetado/version.sh "$GITHUB_REF")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  verificar:
+    name: Verificar (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        os: [windows-2025, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar Rust
+        run: rustup toolchain install
+      - name: Instalar WebKitGTK
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  licencias:
+    name: Licencias
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar Rust
+        run: rustup toolchain install
+      - name: Descargar cargo-about
+        run: |
+          nombre=cargo-about-$CARGO_ABOUT_VERSION-x86_64-unknown-linux-musl
+          curl --proto '=https' -fsSL -o "$RUNNER_TEMP/about.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/$CARGO_ABOUT_VERSION/$nombre.tar.gz"
+          echo "$CARGO_ABOUT_SHA256  $RUNNER_TEMP/about.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/about.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$nombre" >> "$GITHUB_PATH"
+      - name: Reunir los avisos
+        run: bash empaquetado/licencias/generar.sh LICENCIAS.txt && wc LICENCIAS.txt
+      # Es texto público: no hace falta cifrarlo.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: licencias
+          path: LICENCIAS.txt
+          retention-days: 1
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: [version, licencias]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    outputs:
+      suma: ${{ steps.cifrar.outputs.suma }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: licencias
+          path: licencias
+      - name: Instalar NASM
+        run: |
+          curl --proto '=https' -fsSL -o nasm.zip \
+            "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/win64/nasm-$NASM_VERSION-win64.zip"
+          echo "$NASM_SHA256  nasm.zip" | sha256sum --check
+          unzip -q nasm.zip -d "$(cygpath -u "$RUNNER_TEMP")"
+          echo "$RUNNER_TEMP\\nasm-$NASM_VERSION" >> "$GITHUB_PATH"
+      - name: Compilar
+        run: |
+          nasm -v
+          rustup toolchain install
+          cargo build --release --locked -p sharedesktop -p sharedesktop-host -p sharedesktop-receiver
+          cargo build --release --locked -p sharedesktop-host --example probar_paquete
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $raiz = (Get-Location).Path
+          function Crear($version, $destino) {
+            $numero = $version -replace '-.*', ''
+            & $iscc /Qp "/DVersion=$version" "/DNumero=$numero" "/DProgramas=$raiz\target\release" `
+              "/DLicencias=$raiz\licencias\LICENCIAS.txt" "/O$raiz\salida" "/F$destino" empaquetado\windows\sharedesktop.iss
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup falló' }
+          }
+          Crear $env:VERSION "ShareDesktop-$env:VERSION-windows-x64-setup"
+          # Para probar la actualización: lo mismo con otro número.
+          Crear '0.0.1' 'anterior'
+      - name: Instalar, probar, actualizar y desinstalar
+        shell: pwsh
+        run: |
+          $objeto = Get-ChildItem target\release\build -Recurse -Filter satd_sad.o | Select-Object -First 1
+          if (-not $objeto) { throw 'OpenH264 se compiló sin NASM' }
+          .\empaquetado\windows\probar.ps1 -Anterior salida\anterior.exe `
+            -Nuevo "salida\ShareDesktop-$env:VERSION-windows-x64-setup.exe" `
+            -Probador target\release\examples\probar_paquete.exe -Objeto $objeto.FullName
+      - name: Cifrar
+        id: cifrar
+        env:
+          CLAVE_PAQUETES: ${{ secrets.CLAVE_PAQUETES }}
+        run: |
+          nombre=ShareDesktop-$VERSION-windows-x64-setup.exe
+          cd salida
+          suma=$(sha256sum "$nombre" | cut -d' ' -f1)
+          echo "suma=$suma" >> "$GITHUB_OUTPUT"
+          bash ../empaquetado/cifrado.sh cifrar "$nombre" "$nombre.gpg"
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cifrado-windows
+          path: salida/*.gpg
+          retention-days: 1
+          if-no-files-found: error
+
+  ubuntu:
+    name: Ubuntu
+    needs: [version, licencias]
+    # La más antigua que tiene libwebkit2gtk-4.1.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    outputs:
+      suma: ${{ steps.cifrar.outputs.suma }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: licencias
+          path: licencias
+      - name: Compilar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev nasm
+          rustup toolchain install
+          cargo build --release --locked -p sharedesktop -p sharedesktop-host -p sharedesktop-receiver
+          cargo build --release --locked -p sharedesktop-host --example probar_paquete
+      - name: Empaquetar
+        run: |
+          mkdir salida
+          # Para probar la actualización: lo mismo con otro número.
+          bash empaquetado/linux/deb.sh 0.0.1 target/release licencias/LICENCIAS.txt salida/anterior.deb
+          bash empaquetado/linux/deb.sh "$VERSION" target/release licencias/LICENCIAS.txt "salida/sharedesktop_${VERSION}_amd64.deb"
+          dpkg-deb --info "salida/sharedesktop_${VERSION}_amd64.deb"
+          dpkg-deb --contents "salida/sharedesktop_${VERSION}_amd64.deb"
+      - name: Instalar, probar, actualizar y desinstalar en cada versión
+        run: |
+          objeto=$(find target/release/build -name satd_sad.o | head -n 1)
+          [ -n "$objeto" ] || { echo "OpenH264 se compiló sin NASM" >&2; exit 1; }
+          for ubuntu in 22.04 24.04 26.04; do
+            echo "::group::Ubuntu $ubuntu"
+            docker run --rm --shm-size=1g -v "$PWD:/repo:ro" -w /repo "ubuntu:$ubuntu" \
+              bash empaquetado/linux/probar.sh deb /repo/salida/anterior.deb \
+              "/repo/salida/sharedesktop_${VERSION}_amd64.deb" \
+              /repo/target/release/examples/probar_paquete "/repo/$objeto"
+            echo "::endgroup::"
+          done
+      - name: Cifrar
+        id: cifrar
+        env:
+          CLAVE_PAQUETES: ${{ secrets.CLAVE_PAQUETES }}
+        run: |
+          nombre=sharedesktop_${VERSION}_amd64.deb
+          cd salida
+          suma=$(sha256sum "$nombre" | cut -d' ' -f1)
+          echo "suma=$suma" >> "$GITHUB_OUTPUT"
+          bash ../empaquetado/cifrado.sh cifrar "$nombre" "$nombre.gpg"
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cifrado-ubuntu
+          path: salida/*.gpg
+          retention-days: 1
+          if-no-files-found: error
+
+  arch:
+    name: Arch
+    needs: [version, licencias]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: archlinux@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
+    outputs:
+      suma: ${{ steps.cifrar.outputs.suma }}
+      suma_pkgbuild: ${{ steps.cifrar.outputs.suma_pkgbuild }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: licencias
+          path: licencias
+      - name: Compilar, empaquetar y probar
+        run: |
+          mkdir salida
+          docker run --rm --shm-size=1g -v "$PWD:/repo:ro" -v "$PWD/licencias:/licencias:ro" \
+            -v "$PWD/salida:/salida" "$ARCH" bash /repo/empaquetado/arch/paquete.sh "$VERSION" "$GITHUB_SHA"
+          sudo chown -R "$USER" salida
+      - name: Cifrar
+        id: cifrar
+        env:
+          CLAVE_PAQUETES: ${{ secrets.CLAVE_PAQUETES }}
+        run: |
+          nombre=sharedesktop-${VERSION//-/}-1-x86_64.pkg.tar.zst
+          cd salida
+          suma=$(sha256sum "$nombre" | cut -d' ' -f1)
+          echo "suma=$suma" >> "$GITHUB_OUTPUT"
+          suma_pkgbuild=$(sha256sum PKGBUILD | cut -d' ' -f1)
+          echo "suma_pkgbuild=$suma_pkgbuild" >> "$GITHUB_OUTPUT"
+          for archivo in "$nombre" PKGBUILD; do
+            bash ../empaquetado/cifrado.sh cifrar "$archivo" "$archivo.gpg"
+          done
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cifrado-arch
+          path: salida/*.gpg
+          retention-days: 1
+          if-no-files-found: error
+
+  borrador:
+    name: Borrador
+    # Sin `always()`: si algo falla antes, este trabajo no empieza.
+    needs: [version, verificar, licencias, windows, ubuntu, arch]
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: cifrados
+          pattern: cifrado-*
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: licencias
+          path: archivos
+      - name: Descifrar y comprobar
+        env:
+          CLAVE_PAQUETES: ${{ secrets.CLAVE_PAQUETES }}
+          SUMA_WINDOWS: ${{ needs.windows.outputs.suma }}
+          SUMA_UBUNTU: ${{ needs.ubuntu.outputs.suma }}
+          SUMA_ARCH: ${{ needs.arch.outputs.suma }}
+          SUMA_PKGBUILD: ${{ needs.arch.outputs.suma_pkgbuild }}
+        run: |
+          for cifrado in cifrados/*.gpg; do
+            nombre=$(basename "$cifrado" .gpg)
+            bash empaquetado/cifrado.sh descifrar "$cifrado" "archivos/$nombre"
+          done
+          cd archivos
+          {
+            echo "$SUMA_WINDOWS  ShareDesktop-$VERSION-windows-x64-setup.exe"
+            echo "$SUMA_UBUNTU  sharedesktop_${VERSION}_amd64.deb"
+            echo "$SUMA_ARCH  sharedesktop-${VERSION//-/}-1-x86_64.pkg.tar.zst"
+            echo "$SUMA_PKGBUILD  PKGBUILD"
+          } > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          sha256sum LICENCIAS.txt >> SHA256SUMS
+          # Ni más ni menos archivos que los esperados.
+          [ "$(find . -type f | wc -l)" = 6 ]
+          ls -l
+      # Queda en un registro público que no se puede borrar: solo con etiqueta.
+      - name: Firmar la procedencia
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: archivos/SHA256SUMS
+      - name: Crear el borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              etiqueta=v$VERSION
+              titulo="ShareDesktop $VERSION"
+              case "$VERSION" in *-*) preliminar=true ;; *) preliminar=false ;; esac
+              ;;
+            *)
+              # No coincide con ninguna versión, por si alguien lo publicara sin querer.
+              etiqueta=prueba-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT
+              titulo="Prueba $GITHUB_RUN_NUMBER: $VERSION (${GITHUB_SHA:0:7})"
+              preliminar=true
+              ;;
+          esac
+          bash empaquetado/borrador.sh "$etiqueta" "$titulo" "$GITHUB_SHA" "$preliminar" \
+            empaquetado/notas.md archivos
