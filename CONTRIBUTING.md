@@ -57,13 +57,19 @@ sharedesktop-receiver --conectar DIRECCIÓN:7420 --emparejar
 sharedesktop-receiver --conectar DIRECCIÓN:7420
 ```
 
-Al terminar la sesión, el host resume el retraso y separa lo omitido **por codificar** (capturar, convertir y codificar) de lo omitido **por la red**. `--en-vuelo N` cambia cuántos cuadros sin confirmar se admiten y `--diagnostico` muestra los mensajes internos del códec. Para comparar límites con redes simuladas, sin salir de este equipo:
+Al terminar la sesión, el host resume el retraso y separa lo omitido **por codificar** (capturar, convertir y codificar) de lo omitido **por la red**. `--codificador auto|gpu|cpu` elige con qué se codifica, `--en-vuelo N` cambia cuántos cuadros sin confirmar se admiten y `--diagnostico` muestra los mensajes internos del códec. Para comparar límites con redes simuladas, sin salir de este equipo:
 
 ```
 cargo run --release -p sharedesktop-host --example red_simulada
 ```
 
 `--mbps N` y `--hz 30|60` fijan la calidad del host. `--control` es para que otro programa maneje al host o al receptor; a mano no hace falta.
+
+Para comparar la GPU con OpenH264 en Windows, con imágenes generadas en memoria:
+
+```
+cargo run --release -p sharedesktop-platform-windows --example comparar_codificadores
+```
 
 Las siguientes veces no hace falta `--emparejar`. Los dos programas tienen `--listar-equipos` y `--olvidar HUELLA`. Las claves están en `%LOCALAPPDATA%\ShareDesktop` en Windows y en `~/.local/share/sharedesktop` en Linux: no las copies entre equipos ni las subas al repositorio.
 

@@ -52,12 +52,17 @@ windows = { version = "0.101.0", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_NetworkListManager",
     "Win32_Networking_WinSock",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
     "Win32_System_Performance",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
     "Win32_UI_HiDpi",
 ] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }

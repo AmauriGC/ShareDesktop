@@ -67,6 +67,15 @@ pub enum Event {
         alto: u32,
         hz: u32,
     },
+    /// Con qué comprime el host. Llega al conectarse alguien y si la GPU falla.
+    #[serde(rename = "codificador")]
+    Encoder {
+        nombre: String,
+        gpu: bool,
+        /// Por qué no se usa la GPU, si se intentó.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        motivo: Option<String>,
+    },
     /// Terminó una sesión. El host sigue esperando al siguiente.
     #[serde(rename = "desconectado")]
     Disconnected { motivo: String },

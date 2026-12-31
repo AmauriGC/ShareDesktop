@@ -9,13 +9,13 @@ use sharedesktop_protocol::{DisplayMode, Message, VideoFrame};
 use sharedesktop_security::SecurityError;
 use sharedesktop_transport::{Connection, Notice, TransportError, now_us};
 use sharedesktop_video::{
-    Captured, Encoded, Encoder, FrameSource, I420Frame, OpenH264Encoder, SourceError, Timing,
-    VideoError,
+    Captured, Encoded, EncoderSettings, FrameSource, I420Frame, KEYFRAME_INTERVAL, SourceError,
+    Timing, VideoError, default_bitrate,
 };
 
 use crate::{
-    Options, flow::Flow, keyframes::FrameWeights, pacer::Pacer, pulse::Pulse, quality, refresh_mhz,
-    stages::Stages,
+    Options, encoder::VideoEncoder, flow::Flow, keyframes::FrameWeights, pacer::Pacer,
+    pulse::Pulse, quality, refresh_mhz, stages::Stages,
 };
 
 const PING_INTERVAL: Duration = Duration::from_secs(1);
@@ -70,7 +70,7 @@ pub struct Guard<'a> {
 /// Codifica y envía las imágenes de una fuente durante una sesión.
 pub struct Stream<'a> {
     source: &'a mut dyn FrameSource,
-    encoder: Box<dyn Encoder>,
+    pub encoder: VideoEncoder,
     /// Se reutiliza para no reservar memoria en cada cuadro.
     data: Vec<u8>,
     black: I420Frame,
@@ -112,7 +112,8 @@ impl<'a> Stream<'a> {
         options: &'a mut Options,
     ) -> Result<Self, VideoError> {
         let (width, height) = (mode.width.into(), mode.height.into());
-        let encoder = make_encoder((width, height), mode.refresh_mhz, options)?;
+        let settings = encoder_settings((width, height), mode.refresh_mhz, options.mbps);
+        let encoder = VideoEncoder::new(settings, options)?;
         let mut black = I420Frame::new(width, height)?;
         black.clear();
         if prepared.unavailable {
@@ -231,9 +232,9 @@ impl<'a> Stream<'a> {
         if previous != (self.options.mbps, self.options.hz) {
             let rate = refresh_mhz(self.limit_mhz, self.options.hz);
             let size = (self.black.width(), self.black.height());
-            match make_encoder(size, rate, self.options) {
-                Ok(encoder) => {
-                    self.encoder = encoder;
+            let settings = encoder_settings(size, rate, self.options.mbps);
+            match self.encoder.change(settings) {
+                Ok(()) => {
                     self.refresh_mhz = rate;
                     self.pacer.set_rate(Instant::now(), rate);
                     self.resend_as_keyframe();
@@ -472,11 +473,14 @@ impl<'a> Stream<'a> {
             return Ok(());
         };
         let begin = Instant::now();
-        let encoded = self
+        let (encoded, replaced) = self
             .encoder
             .encode(image, &mut self.data)
             .map_err(|error| TransportError::Internal(error.to_string()))?;
         let ready = Instant::now();
+        if replaced {
+            self.weights.request();
+        }
         let Encoded::Frame { keyframe } = encoded else {
             self.skipped += 1;
             return Ok(());
@@ -512,20 +516,22 @@ impl<'a> Stream<'a> {
     }
 }
 
-fn make_encoder(
+/// El intervalo entre cuadros clave es siempre el mismo, también al cambiar la calidad.
+fn encoder_settings(
     (width, height): (usize, usize),
     refresh_mhz: u32,
-    options: &Options,
-) -> Result<Box<dyn Encoder>, VideoError> {
-    let frames_per_second = refresh_mhz as f32 / 1000.0;
-    let mut encoder = OpenH264Encoder::new(width, height, frames_per_second, options.content)?;
-    if let Some(mbps) = options.mbps {
-        encoder = encoder.with_bitrate(mbps.saturating_mul(1_000_000))?;
+    mbps: Option<u32>,
+) -> EncoderSettings {
+    EncoderSettings {
+        width,
+        height,
+        frames_per_second: refresh_mhz as f32 / 1000.0,
+        bitrate: mbps.map_or_else(
+            || default_bitrate(width, height),
+            |mbps| mbps.saturating_mul(1_000_000),
+        ),
+        keyframe_interval: KEYFRAME_INTERVAL,
     }
-    if options.diagnostics {
-        encoder = encoder.with_diagnostics()?;
-    }
-    Ok(Box::new(encoder))
 }
 
 fn micros(duration: Duration) -> u64 {

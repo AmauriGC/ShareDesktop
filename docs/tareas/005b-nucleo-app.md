@@ -1,6 +1,6 @@
 # 005b - Núcleo de la aplicación
 
-- Estado: en revisión
+- Estado: terminada
 - Rama: `feat/nucleo-app`
 - Depende de: 004 parte B integrada. No depende de la 005a
 
@@ -63,7 +63,7 @@ Cualquier ventana o interfaz, instaladores, monitor virtual, inicio con el siste
 
 ## Informe
 
-En `feat/nucleo-app`, que sale de `feat/control-retraso` porque la 004 parte B está sin integrar. No incluye la 005a.
+En `feat/nucleo-app`, que salió de `feat/control-retraso` y ya está unida con la 004 y la 005a.
 
 ### Qué se hizo
 
@@ -90,7 +90,7 @@ En `feat/nucleo-app`, que sale de `feat/control-retraso` porque la 004 parte B e
 | Comprobación | Resultado |
 |---|---|
 | `cargo fmt --check` y `cargo clippy --locked --all-targets -- -D warnings` | Sin errores en Windows |
-| Todas las pruebas de `cargo test --locked` | 171 pasan en Windows |
+| Todas las pruebas de `cargo test --locked` | 190 pasan en Windows, ya con la 005a |
 | Matar a quien controla, 3 veces | Host y receptor terminan en 0,2 s |
 | Cambiar a 5 Mbps y 30 Hz con el receptor conectado | Sigue conectado, a unos 30 cuadros por segundo, sin saltos ni errores |
 | Consola sin `--control`, comparada con la versión anterior: ayuda, emparejar bien y mal, y ver 3 s | Mismos textos y códigos de salida. Solo cambia la ayuda, por las opciones nuevas |
@@ -98,7 +98,15 @@ En `feat/nucleo-app`, que sale de `feat/control-retraso` porque la 004 parte B e
 
 No se usó `--red` ni se capturó la pantalla. Los datos de las pruebas son temporales.
 
+### Unión con la 005a
+
+| Punto de la respuesta | Cómo quedó | Prueba, con la GPU falsa |
+|---|---|---|
+| Mensajes por `Reporter` | `encoder.rs` y `stream.rs` ya no escriben por su cuenta. Con `--control` hay un evento nuevo, `codificador`, con el nombre, si es la GPU y por qué no lo es | `con_control_solo_salen_eventos`: lee toda la salida de un host aparte y exige JSON en cada línea |
+| Mbps al cambiar a OpenH264 | Usa los pedidos | `si_la_gpu_falla_se_conservan_los_mbps` |
+| GPU que ya falló | Se olvida hasta la próxima sesión, también si no llegó a arrancar | `una_gpu_que_fallo_no_se_vuelve_a_intentar`, `una_gpu_que_no_arranca_tampoco` |
+| Cuadros clave | Intervalo de 3600 siempre, también al cambiar la calidad | `una_gpu_sana_recibe_los_cambios` |
+
 ### Dudas y sugerencias
 
-- La 005a y esta tarea cambian las mismas partes de `apps/host`. La segunda que se integre tendrá conflictos en `stream.rs`, `lib.rs` y `main.rs`: `make_encoder` debe pasar a crear el `VideoEncoder` de la 005a con los Mbps pedidos.
 - Las pruebas de control usan el puerto normal, 7420. Si hay un host abierto en el equipo, fallan.

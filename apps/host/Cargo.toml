@@ -18,6 +18,7 @@ sharedesktop-video.workspace = true
 sharedesktop-platform-windows.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 sharedesktop-receiver.workspace = true
 
 [lints]

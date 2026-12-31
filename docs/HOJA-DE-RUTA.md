@@ -69,6 +69,8 @@ Cisco cubre las regalías solo de los binarios de OpenH264 que distribuye Cisco,
 1. Descargar el binario de Cisco en el equipo del usuario y cargarlo (el crate `openh264` tiene la función `libloading`), respetando sus condiciones.
 2. Usar los códecs del sistema o de la GPU: Media Foundation en Windows, VA-API en Linux y `MediaCodec` en Android.
 
+El host en Windows ya usa la segunda opción cuando hay GPU (tarea 005a). OpenH264 sigue como alternativa y como decodificador del receptor, así que el problema no desaparece.
+
 Compilar en casa para desarrollar puede seguir igual.
 
 ### Firma en Windows

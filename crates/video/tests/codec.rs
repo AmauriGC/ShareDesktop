@@ -64,7 +64,7 @@ fn cada_cuadro_sale_en_su_misma_llamada_y_se_parece() {
         let mut decoded = I420Frame::default();
         for index in 0..130 {
             let (data, keyframe) = encode(&mut encoder, index);
-            assert_eq!(keyframe, index % 60 == 0, "cuadro {index}");
+            assert_eq!(keyframe, index == 0, "cuadro {index}");
             assert_eq!(decoder.decode(&data, &mut decoded), Ok(true));
             assert_eq!((decoded.width(), decoded.height()), (WIDTH, HEIGHT));
 

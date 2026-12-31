@@ -1537,6 +1537,7 @@ dependencies = [
 name = "sharedesktop-host"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "sharedesktop-control",
  "sharedesktop-platform-windows",
  "sharedesktop-protocol",
