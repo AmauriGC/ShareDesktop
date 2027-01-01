@@ -212,6 +212,8 @@ impl Client {
         let reason = "fin".into();
         self.transport.set_deadline(Some(Instant::now() + TIMEOUT));
         self.transport.send(&Message::Bye { reason }).unwrap();
+        // Cerrar con cuadros sin leer corta la conexión y el host perdería la despedida.
+        while self.transport.recv().is_ok() {}
     }
 }
 
