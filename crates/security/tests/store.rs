@@ -177,10 +177,10 @@ fn el_permiso_de_captura_se_usa_una_sola_vez_y_se_puede_olvidar() {
     store.save_capture_permission("uno").unwrap();
     store.save_capture_permission("dos").unwrap();
     assert!(store.has_capture_permission());
-    let path = dir.join("permiso-pantalla");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("permiso-pantalla");
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         // Si otros pudieron leerlo, no se usa.
