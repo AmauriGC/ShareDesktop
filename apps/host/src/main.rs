@@ -7,11 +7,13 @@ use sharedesktop_host::{
 };
 use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
 use sharedesktop_transport::{PairingError, parse_address};
-use sharedesktop_video::{Content, FrameSource, SourceError, check_size};
+use sharedesktop_video::{Content, FrameSource, SourceError, Wanted, check_size};
 
 const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
   --resolucion ANCHOxALTO  patrón de prueba de ese tamaño (1280x720 si no se indica)
-  --pantalla N             envía la pantalla N
+  --pantalla N             envía la pantalla N; en Linux, `elegir`: se marca en el
+                           diálogo del sistema
+  --recordar-permiso       con `--pantalla elegir`, no volver a preguntar
   --red [DIRECCIÓN]        escucha en la red local, no solo en este equipo
   --emparejar              muestra un código para un equipo nuevo; con --pantalla o
                            --resolucion, comparte al terminar
@@ -45,6 +47,7 @@ enum Command {
         hz: Option<u32>,
         control: bool,
         codec: Codec,
+        remember: bool,
     },
     ListScreens,
     ListPeers,
@@ -53,8 +56,13 @@ enum Command {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Source {
-    Pattern { width: usize, height: usize },
+    Pattern {
+        width: usize,
+        height: usize,
+    },
     Screen(u32),
+    /// La marca la persona en el diálogo del sistema.
+    Chosen,
 }
 
 fn main() -> ExitCode {
@@ -136,6 +144,7 @@ fn execute(command: Command, reporter: &Reporter) -> Result<(), Box<dyn Error>> 
             hz,
             control,
             codec,
+            remember,
         } => {
             let controls = if control {
                 Controls::from_stdin(reporter)?
@@ -152,7 +161,7 @@ fn execute(command: Command, reporter: &Reporter) -> Result<(), Box<dyn Error>> 
                 codec,
                 ..Options::default()
             };
-            share(&store, source, reach, pair, options)
+            share(&store, source, reach, pair, remember, options)
         }
     }
 }
@@ -162,6 +171,7 @@ fn share(
     source: Option<Source>,
     reach: Reach,
     pair_first: bool,
+    remember: bool,
     mut options: Options,
 ) -> Result<(), Box<dyn Error>> {
     let listen = choose_address(reach, &*local_network())?;
@@ -178,6 +188,21 @@ fn share(
     } else {
         format!(" --conectar {addr}")
     };
+
+    // El permiso se pide al empezar, no cuando alguien se conecta. La captura sigue
+    // cerrada hasta que haya un receptor.
+    let mut chosen = None;
+    if source == Some(Source::Chosen) {
+        let memory = remember.then(|| (store.clone(), reporter.clone()));
+        chosen = match screen_capture(memory)?.open(Wanted::Chosen) {
+            // Cancelar es una respuesta, no un fallo.
+            Err(error @ SourceError::Denied) => {
+                reporter.say(&error.to_string());
+                return Ok(());
+            }
+            opened => Some(opened?),
+        };
+    }
 
     // Nunca a la vez: mientras hay un código a la vista no se comparte nada.
     if pair_first {
@@ -220,7 +245,11 @@ fn share(
         }
         Source::Screen(number) => {
             options.content = Content::Screen;
-            screen_capture()?.open(Some(number))?
+            screen_capture(None)?.open(Wanted::Screen(number))?
+        }
+        Source::Chosen => {
+            options.content = Content::Screen;
+            chosen.ok_or("no se eligió ninguna pantalla")?
         }
     };
     let (width, height) = source.size();
@@ -242,8 +271,8 @@ fn share(
 }
 
 fn list_screens() -> Result<(), SourceError> {
-    let Some(screens) = screen_capture()?.screens()? else {
-        println!("En este sistema la pantalla se elige al empezar a compartir.");
+    let Some(screens) = screen_capture(None)?.screens()? else {
+        println!("En este sistema la pantalla se elige al empezar, con --pantalla elegir.");
         return Ok(());
     };
     if screens.is_empty() {
@@ -264,16 +293,20 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let (mut source, mut reach, mut pair, mut alone) = (None, None, false, None);
     let (mut in_flight, mut diagnostics, mut codec) = (None, false, None);
     let (mut mbps, mut hz, mut control) = (None, None, false);
+    let mut remember = false;
     let mut count = 0;
     while let Some(flag) = args.next() {
         count += 1;
         let repeated = match flag.as_str() {
             "--pantalla" => {
-                let number = args
-                    .next()
-                    .and_then(|value| value.parse().ok())
-                    .ok_or("--pantalla necesita un número; mira --listar-pantallas")?;
-                source.replace(Source::Screen(number)).is_some()
+                let value = args.next().unwrap_or_default();
+                let screen = match value.as_str() {
+                    "elegir" => Source::Chosen,
+                    number => Source::Screen(number.parse().map_err(
+                        |_| "--pantalla necesita un número o `elegir`; mira --listar-pantallas",
+                    )?),
+                };
+                source.replace(screen).is_some()
             }
             "--resolucion" => source
                 .replace(parse_size(&args.next().unwrap_or_default())?)
@@ -285,6 +318,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 };
                 reach.replace(value).is_some()
             }
+            "--recordar-permiso" => std::mem::replace(&mut remember, true),
             "--emparejar" => std::mem::replace(&mut pair, true),
             "--en-vuelo" => {
                 let limit = args
@@ -334,6 +368,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             ));
         }
     }
+    if remember && source != Some(Source::Chosen) {
+        return Err("--recordar-permiso solo va con --pantalla elegir".into());
+    }
     match alone {
         Some(command) if count == 1 => Ok(command),
         Some(_) => Err("--listar-pantallas, --listar-equipos y --olvidar van solas".into()),
@@ -347,6 +384,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             hz,
             control,
             codec: codec.unwrap_or(Codec::Auto),
+            remember,
         }),
     }
 }
@@ -380,6 +418,7 @@ mod tests {
             hz: None,
             control: false,
             codec: Codec::Auto,
+            remember: false,
         })
     }
 
@@ -399,6 +438,10 @@ mod tests {
                 share(Some(size), ThisComputer, false),
             ),
             (&["--pantalla", "2"], share(screen, ThisComputer, false)),
+            (
+                &["--pantalla", "elegir"],
+                share(Some(Source::Chosen), ThisComputer, false),
+            ),
             (&["--emparejar"], share(None, ThisComputer, true)),
             (
                 &["--red", "--pantalla", "2"],
@@ -431,6 +474,7 @@ mod tests {
                     hz: Some(30),
                     control: true,
                     codec: Codec::Cpu,
+                    remember: false,
                 }),
             ),
             (&["--listar-pantallas"], Ok(Command::ListScreens)),
@@ -449,6 +493,9 @@ mod tests {
             &["--resolucion", "0x0"],
             &["--pantalla"],
             &["--pantalla", "-1"],
+            &["--pantalla", "otra"],
+            &["--recordar-permiso"],
+            &["--pantalla", "1", "--recordar-permiso"],
             &["--pantalla", "1", "--resolucion", "1920x1080"],
             &["--red", "8.8.8.8"],
             &["--red", "0.0.0.0"],

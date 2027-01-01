@@ -35,7 +35,7 @@ pub use encoder::{Codec, Hardware, HardwareFactory};
 pub use network::{Listen, Reach, choose_address};
 pub use pairing::pair;
 pub use pattern::Pattern;
-pub use platform::{hardware_encoder, local_network, screen_capture};
+pub use platform::{Memory, hardware_encoder, local_network, screen_capture};
 pub use quality::{hz_help, is_valid_hz, is_valid_mbps, mbps_help};
 
 const STOPPED: &str = "el host dejó de compartir";
@@ -99,6 +99,8 @@ pub struct Summary {
     pub skipped: u64,
     /// Cuadros enviados sin que la pantalla cambiara.
     pub repeated: u64,
+    /// Imágenes que entregó el sistema durante la sesión, si se sabe.
+    pub delivered: Option<u64>,
     pub weights: FrameWeights,
     pub stages: Stages,
     /// Qué codificador se usó.
@@ -120,12 +122,15 @@ pub fn serve(
     let mut options = options.clone();
     let reporter = options.reporter.clone();
     let desk = Desk::open(listener, store, &reporter)?;
-    while let Some(visitor) = next_visitor(&desk, &mut options) {
+    while let Some(visitor) = next_visitor(&desk, source, &mut options)? {
         match serve_visitor(&desk, visitor, store, source, &mut options) {
             Ok(summary) => {
                 reporter.console(&format!(
-                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
+                    "Sesión terminada: {:?}\n{}cuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
                     summary.reason,
+                    summary
+                        .delivered
+                        .map_or_else(String::new, |count| format!("imágenes del sistema {count} | ")),
                     summary.frames,
                     summary.repeated,
                     summary.omitted_encoding,
@@ -156,8 +161,16 @@ pub fn serve(
 }
 
 /// Espera al siguiente receptor atendiendo las órdenes. `None` si piden parar.
-fn next_visitor(desk: &Desk, options: &mut Options) -> Option<Visitor> {
+fn next_visitor(
+    desk: &Desk,
+    source: &mut dyn FrameSource,
+    options: &mut Options,
+) -> Result<Option<Visitor>, TransportError> {
     while !options.controls.is_stopped() {
+        // Sin esto, retirar el permiso no se notaría hasta la siguiente conexión.
+        if let Some(error) = source.ended() {
+            return Err(TransportError::Internal(short(&error)));
+        }
         if let Some(change) = options.controls.take_quality() {
             let rejected = quality::apply(options, change);
             options.reporter.event(Event::Quality {
@@ -167,10 +180,10 @@ fn next_visitor(desk: &Desk, options: &mut Options) -> Option<Visitor> {
             });
         }
         if let Some(visitor) = desk.next(ORDER_INTERVAL) {
-            return Some(visitor);
+            return Ok(Some(visitor));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Atiende a un solo receptor.
@@ -182,7 +195,7 @@ pub fn serve_one(
 ) -> Result<Summary, TransportError> {
     let mut options = options.clone();
     let desk = Desk::open(listener, store, &options.reporter)?;
-    let Some(visitor) = next_visitor(&desk, &mut options) else {
+    let Some(visitor) = next_visitor(&desk, source, &mut options)? else {
         return Err(TransportError::Internal(STOPPED.into()));
     };
     serve_visitor(&desk, visitor, store, source, &mut options)
@@ -245,6 +258,7 @@ fn serve_session(
         hz: mode.refresh_mhz / 1000,
     });
     let max_frames = options.max_frames;
+    let delivered = source.delivered();
     let mut stream = Stream::new(source, &prepared, mode, limit_mhz, options)
         .map_err(|error| TransportError::Internal(error.to_string()))?;
     let peer = transport.peer();
@@ -295,7 +309,12 @@ fn serve_session(
         }
         Err(error) => connection.settle(error)?,
     };
+    let delivered = stream
+        .delivered()
+        .zip(delivered)
+        .map(|(now, before)| now.saturating_sub(before));
     Ok(Summary {
+        delivered,
         frames: stream.sequence,
         omitted_encoding: stream.omitted_encoding(),
         omitted_network: stream.omitted_network,
@@ -326,11 +345,12 @@ fn refresh_mhz(limit_mhz: u32, hz: Option<u32>) -> u32 {
 /// Pone al día la fuente, que pudo cambiar desde la última sesión.
 fn prepare(source: &mut dyn FrameSource) -> Result<Prepared, SourceError> {
     let captured = source.next(0, Duration::ZERO)?;
-    if matches!(captured, Captured::Unavailable) {
+    let unavailable = matches!(captured, Captured::Unavailable | Captured::Locked(_));
+    if unavailable {
         source.discard();
     }
     Ok(Prepared {
-        unavailable: matches!(captured, Captured::Unavailable),
+        unavailable,
         image: match captured {
             Captured::New(timing) => Some(timing),
             _ => None,

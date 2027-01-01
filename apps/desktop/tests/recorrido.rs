@@ -12,7 +12,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use sharedesktop::{App, Places, Screen};
+use sharedesktop::{App, Offer, Places, Screen};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -44,12 +44,15 @@ fn open(dir: &Path) -> App {
         "sharedesktop"
     };
     let screens = || {
-        Ok(vec![Screen {
-            number: 1,
-            name: "Pantalla".into(),
-            size: (1920, 1080),
-            position: (0, 0),
-        }])
+        Ok(Offer {
+            can_copy: true,
+            screens: Some(vec![Screen {
+                number: 1,
+                name: "Pantalla".into(),
+                size: (1920, 1080),
+                position: (0, 0),
+            }]),
+        })
     };
     App::new(
         Places {
@@ -275,4 +278,48 @@ fn la_apariencia_se_conserva_y_lo_absurdo_se_rechaza() {
         assert!(ask(&mut second, bad.clone()).is_err(), "{bad}");
     }
     assert_eq!(second.view()["tema"], before);
+}
+
+#[test]
+fn el_permiso_de_captura_solo_se_recuerda_si_se_pide_y_se_olvida_al_apagarlo() {
+    let mut app = app("permiso");
+    let store = sharedesktop_security::Store::open(
+        Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("aplicacion/permiso")
+            .join(if cfg!(windows) {
+                "ShareDesktop"
+            } else {
+                "sharedesktop"
+            }),
+    )
+    .unwrap();
+    let permission = |app: &App| app.view()["permiso"].clone();
+    assert_eq!(
+        permission(&app),
+        json!({"recordar": false, "guardado": false})
+    );
+    ask(
+        &mut app,
+        json!({"pide": "recordar_permiso", "activa": true}),
+    )
+    .unwrap();
+    store.save_capture_permission("secreto").unwrap();
+    assert_eq!(
+        permission(&app),
+        json!({"recordar": true, "guardado": true})
+    );
+    // La página solo sabe que existe.
+    assert!(!app.view().to_string().contains("secreto"));
+    ask(&mut app, json!({"pide": "olvidar_permiso"})).unwrap();
+    assert_eq!(
+        permission(&app),
+        json!({"recordar": true, "guardado": false})
+    );
+    store.save_capture_permission("secreto").unwrap();
+    ask(
+        &mut app,
+        json!({"pide": "recordar_permiso", "activa": false}),
+    )
+    .unwrap();
+    assert!(!store.has_capture_permission());
 }

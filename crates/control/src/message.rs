@@ -114,6 +114,10 @@ pub struct NotApplied {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Status {
     pub cuadros_por_segundo: f64,
+    /// En el host, imágenes que entregó el sistema, si se sabe. Con menos que las pedidas
+    /// limita la captura, no el códec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entregados_por_segundo: Option<f64>,
     pub mbps: f64,
     /// En el host, desde que captura hasta que el receptor confirma. En el receptor,
     /// solo su parte. Falta si no se mostró nada.

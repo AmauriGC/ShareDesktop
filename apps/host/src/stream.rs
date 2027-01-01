@@ -78,6 +78,8 @@ pub struct Stream<'a> {
     blank: bool,
     /// Desde cuándo no llega una imagen por falta de acceso.
     lost_since: Option<Instant>,
+    /// Cuándo se bloqueó la sesión, si el negro todavía no se envió.
+    locked: Option<Instant>,
     /// Hay que enviar algo aunque la pantalla no cambie.
     resend: bool,
     refine_left: u32,
@@ -120,6 +122,7 @@ impl<'a> Stream<'a> {
             let message = "Sin acceso a la pantalla: se envía negro hasta recuperarla";
             options.reporter.say(message);
         }
+        let delivered = source.delivered();
         Ok(Self {
             source,
             encoder,
@@ -127,6 +130,7 @@ impl<'a> Stream<'a> {
             black,
             blank: prepared.unavailable,
             lost_since: prepared.unavailable.then(Instant::now),
+            locked: None,
             resend: prepared.unavailable,
             refine_left: 0,
             refining: false,
@@ -142,7 +146,7 @@ impl<'a> Stream<'a> {
             pulse: options
                 .reporter
                 .is_control()
-                .then(|| Pulse::new(Instant::now())),
+                .then(|| Pulse::new(Instant::now(), delivered)),
             options,
             blocked: false,
             next_look: Instant::now(),
@@ -157,6 +161,10 @@ impl<'a> Stream<'a> {
 
     pub fn omitted_encoding(&self) -> u64 {
         self.pacer.omitted()
+    }
+
+    pub fn delivered(&self) -> Option<u64> {
+        self.source.delivered()
     }
 
     pub fn run(
@@ -257,10 +265,11 @@ impl<'a> Stream<'a> {
 
     /// Cuenta cómo va la sesión, una vez por segundo.
     fn report(&mut self) {
+        let delivered = self.source.delivered();
         let status = self
             .pulse
             .as_mut()
-            .and_then(|pulse| pulse.take(Instant::now()));
+            .and_then(|pulse| pulse.take(Instant::now(), delivered));
         if let Some(status) = status {
             self.options.reporter.event(Event::Status(Status {
                 omitidos_codificar: self.omitted_encoding(),
@@ -319,6 +328,7 @@ impl<'a> Stream<'a> {
                     self.lose_access();
                     self.blank_if_lost();
                 }
+                Ok(Captured::Locked(since)) => self.hide(since),
                 Ok(Captured::SizeChanged) => return Ok(Some(End::Resized)),
                 Err(error) => return Ok(Some(End::Source(error))),
             }
@@ -378,6 +388,11 @@ impl<'a> Stream<'a> {
                 self.lose_access();
                 self.send_unchanged(connection)?;
             }
+            Ok(Captured::Locked(since)) => {
+                self.pacer.resume(Instant::now());
+                self.hide(since);
+                self.send_unchanged(connection)?;
+            }
             Ok(Captured::SizeChanged) => return Ok(Some(End::Resized)),
             Err(error) => return Ok(Some(End::Source(error))),
         }
@@ -404,6 +419,20 @@ impl<'a> Stream<'a> {
         }
     }
 
+    /// La sesión está bloqueada: negro ya, sin el margen de una interrupción corta.
+    fn hide(&mut self, since: Instant) {
+        self.held = None;
+        if self.lost_since.is_none() {
+            let message = "La sesión está bloqueada: se envía negro hasta desbloquearla";
+            self.options.reporter.say(message);
+            self.lost_since = Some(since);
+        }
+        if !self.blank {
+            self.locked = Some(since);
+            self.go_black();
+        }
+    }
+
     fn recovered(&mut self) {
         if self.lost_since.take().is_some() {
             self.options
@@ -419,12 +448,16 @@ impl<'a> Stream<'a> {
                 .lost_since
                 .is_some_and(|since| since.elapsed() >= BLANK_AFTER)
         {
-            // Se olvida la imagen para que nada pueda volver a enviarla.
-            self.source.discard();
-            self.blank = true;
-            self.refining = false;
-            self.resend_as_keyframe();
+            self.go_black();
         }
+    }
+
+    fn go_black(&mut self) {
+        // Se olvida la imagen para que nada pueda volver a enviarla.
+        self.source.discard();
+        self.blank = true;
+        self.refining = false;
+        self.resend_as_keyframe();
     }
 
     fn send_new(
@@ -438,7 +471,10 @@ impl<'a> Stream<'a> {
         }
         self.refine_left = self.refine_left.max(REFINE_FRAMES);
         self.refining = false;
-        self.stages.capture.record(micros(timing.capture));
+        // Si solo se movió el puntero no se trajo ninguna imagen.
+        if !timing.capture.is_zero() {
+            self.stages.capture.record(micros(timing.capture));
+        }
         if !timing.convert.is_zero() {
             self.stages.convert.record(micros(timing.convert));
         }
@@ -501,6 +537,12 @@ impl<'a> Stream<'a> {
                 pulse.sent(frame.data.len());
             }
             self.data = frame.data;
+        }
+        if let Some(since) = self.locked.take() {
+            self.options.reporter.console(&format!(
+                "Negro enviado {:.1} ms después del aviso de bloqueo",
+                since.elapsed().as_secs_f64() * 1000.0
+            ));
         }
         self.flow.sent(self.sequence, start, ready);
         self.sequence += 1;

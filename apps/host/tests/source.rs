@@ -32,6 +32,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 enum Event {
     Image(u8),
     Lost,
+    Locked,
     Resized,
     Error(SourceError),
 }
@@ -41,6 +42,7 @@ struct Fake {
     size: (usize, usize),
     image: Option<I420Frame>,
     lost: bool,
+    locked: Option<Instant>,
 }
 
 impl FrameSource for Fake {
@@ -61,6 +63,7 @@ impl FrameSource for Fake {
                 image.planes_mut().y.fill(luma);
                 self.image = Some(image);
                 self.lost = false;
+                self.locked = None;
                 return Ok(Captured::New(Timing {
                     captured: Instant::now(),
                     capture: Duration::ZERO,
@@ -69,6 +72,7 @@ impl FrameSource for Fake {
                 }));
             }
             Some(Event::Lost) => self.lost = true,
+            Some(Event::Locked) => self.locked = Some(Instant::now()),
             Some(Event::Resized) => {
                 self.size = (640, 360);
                 return Ok(Captured::SizeChanged);
@@ -76,7 +80,9 @@ impl FrameSource for Fake {
             Some(Event::Error(error)) => return Err(error),
             None => {}
         }
-        Ok(if self.lost {
+        Ok(if let Some(since) = self.locked {
+            Captured::Locked(since)
+        } else if self.lost {
             Captured::Unavailable
         } else {
             Captured::Unchanged
@@ -124,6 +130,7 @@ fn start(test: &str, before: Vec<Event>) -> (Sender<Event>, Host, Result<Client,
             // Imagen de antes de conectarse.
             image: I420Frame::new(width, height).ok(),
             lost: false,
+            locked: None,
         };
         let options = Options {
             content: Content::Screen,
@@ -294,6 +301,62 @@ fn sin_acceso_se_envia_negro_y_no_vuelve_la_imagen_anterior() {
     host.join().unwrap().unwrap();
 }
 
+/// Con margen para un equipo cargado, pero lejos del segundo que se espera sin aviso.
+const AT_ONCE: Duration = Duration::from_millis(400);
+
+#[test]
+fn al_bloquear_la_sesion_el_negro_sale_al_momento() {
+    let (events, host, client) = start("bloqueo", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    client.until_quiet();
+
+    let locked = Instant::now();
+    events.send(Event::Locked).unwrap();
+    let black = client.frame(TIMEOUT).unwrap();
+    assert!(locked.elapsed() < AT_ONCE, "{:?}", locked.elapsed());
+    assert!(black.keyframe && is(black.luma, BLACK), "{}", black.luma);
+    assert!(client.until_quiet().is_empty());
+
+    events.send(Event::Image(180)).unwrap();
+    let frame = client.frame(TIMEOUT).unwrap();
+    assert!(frame.keyframe && is(frame.luma, 180));
+    client.leave();
+    host.join().unwrap().unwrap();
+}
+
+#[test]
+fn el_negro_al_bloquear_tampoco_espera_a_la_red() {
+    let (events, host, client) = start("bloqueo_con_limite", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    fill(&mut client);
+    // Una imagen capturada y no enviada no debe aparecer después.
+    events.send(Event::Image(180)).unwrap();
+    thread::sleep(Duration::from_millis(100));
+    let locked = Instant::now();
+    events.send(Event::Locked).unwrap();
+    let black = client.frame(TIMEOUT).unwrap();
+    assert!(locked.elapsed() < AT_ONCE, "{:?}", locked.elapsed());
+    assert!(black.keyframe && is(black.luma, BLACK), "{}", black.luma);
+    client.confirm();
+    client.confirms = true;
+    assert!(client.until_quiet().is_empty());
+    client.leave();
+    host.join().unwrap().unwrap();
+}
+
+#[test]
+fn conectarse_con_la_sesion_bloqueada_recibe_negro() {
+    let (events, host, client) = start("conectarse_bloqueada", vec![Event::Locked]);
+    let mut client = client.unwrap();
+    let seen = client.until_quiet();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].keyframe && is(seen[0].luma, BLACK));
+    events.send(Event::Image(180)).unwrap();
+    assert!(is(client.frame(TIMEOUT).unwrap().luma, 180));
+    client.leave();
+    host.join().unwrap().unwrap();
+}
+
 #[test]
 fn conectarse_sin_acceso_recibe_negro() {
     let (events, host, client) = start("conectarse_sin_acceso_recibe_negro", vec![Event::Lost]);
@@ -335,6 +398,30 @@ fn si_el_sistema_cierra_la_captura_termina_la_fuente() {
     assert!(client.bye().contains("permiso retirado"));
     drop(client);
     assert!(host.join().unwrap().unwrap().source_ended);
+}
+
+#[test]
+fn si_la_captura_termina_sin_receptor_el_host_tambien() {
+    struct Revoked;
+    impl FrameSource for Revoked {
+        fn size(&self) -> (usize, usize) {
+            (MODE.width.into(), MODE.height.into())
+        }
+        fn next(&mut self, _: u64, _: Duration) -> Result<Captured, SourceError> {
+            Ok(Captured::Unchanged)
+        }
+        fn image(&self) -> Option<&I420Frame> {
+            None
+        }
+        fn discard(&mut self) {}
+        fn ended(&mut self) -> Option<SourceError> {
+            Some(SourceError::Ended("permiso retirado".into()))
+        }
+    }
+    let (listener, _) = listen();
+    let (store, _) = paired("termina_sin_receptor");
+    let error = serve_one(&listener, &store, &mut Revoked, &Options::default()).unwrap_err();
+    assert!(error.to_string().contains("permiso retirado"));
 }
 
 #[test]

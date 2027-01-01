@@ -5,13 +5,34 @@ use std::{
 
 use crate::{I420Frame, VideoError, check_size};
 
+/// Lo que se puede compartir de un escritorio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Una pantalla que ya existe.
+    Copy,
+    /// Una pantalla nueva, que solo se ve en el otro equipo.
+    Extend,
+}
+
+/// Lo que se pide abrir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    /// Por su número, donde se pueden enumerar.
+    Screen(u32),
+    /// La principal o, donde elige la persona, la que marque en el diálogo del sistema.
+    Chosen,
+}
+
 /// Lo que ofrece cada sistema para capturar la pantalla.
 pub trait ScreenCapture {
+    /// Lo que se puede compartir aquí. Solo consulta: nunca pide permiso.
+    fn kinds(&self) -> Result<Vec<Kind>, SourceError>;
+
     /// `None` si el sistema no deja enumerarlas y elige el usuario.
     fn screens(&self) -> Result<Option<Vec<Screen>>, SourceError>;
 
-    /// Sin número decide el sistema: la pantalla principal o un diálogo.
-    fn open(&mut self, screen: Option<u32>) -> Result<Box<dyn FrameSource>, SourceError>;
+    /// Puede abrir un diálogo del sistema y esperar la respuesta.
+    fn open(&mut self, wanted: Wanted) -> Result<Box<dyn FrameSource>, SourceError>;
 }
 
 /// Una fuente de imágenes abierta: el patrón o la pantalla de cualquier sistema.
@@ -26,7 +47,7 @@ pub trait FrameSource {
     /// Si se acumularon varias, usa la más nueva. `tick` es el turno del host;
     /// solo lo necesitan las fuentes que generan su propio movimiento.
     ///
-    /// Después de `Captured::Unavailable`, lo primero que llega al recuperar el
+    /// Después de `Captured::Unavailable` o `Captured::Locked`, lo primero que llega al recuperar el
     /// acceso es `Captured::New` o `Captured::SizeChanged`. Puede haber antes
     /// algún `Captured::Unchanged`, que no significa que la imagen siga al día.
     fn next(&mut self, tick: u64, timeout: Duration) -> Result<Captured, SourceError>;
@@ -36,6 +57,17 @@ pub trait FrameSource {
 
     /// Olvida la última imagen. La próxima llega completa, como `Captured::New`.
     fn discard(&mut self);
+
+    /// Si el sistema terminó la captura, por qué. Se consulta mientras no hay receptor.
+    fn ended(&mut self) -> Option<SourceError> {
+        None
+    }
+
+    /// Imágenes que entregó el sistema desde que se abrió, también las que nadie llegó a
+    /// usar. `None` si no se sabe. Comparada con lo enviado, dice si limita la captura.
+    fn delivered(&self) -> Option<u64> {
+        None
+    }
 
     /// Es una imagen generada para probar la conexión, no una pantalla.
     fn is_test_image(&self) -> bool {
@@ -51,6 +83,9 @@ pub enum Captured {
     /// Sin acceso por ahora, por ejemplo con la sesión bloqueada. Se puede
     /// seguir llamando a `next` hasta que vuelva.
     Unavailable,
+    /// El sistema avisó en ese momento de que la sesión está bloqueada. Hay que dejar de
+    /// mostrar la pantalla ya, sin esperar como con `Unavailable`.
+    Locked(Instant),
     /// `size` ya da el tamaño nuevo y la fuente sigue abierta.
     SizeChanged,
 }
@@ -91,7 +126,7 @@ impl fmt::Display for SourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unsupported(reason) => write!(f, "pantalla no admitida: {reason}"),
-            Self::Denied => write!(f, "no se dio permiso para capturar la pantalla"),
+            Self::Denied => write!(f, "no se dio permiso para compartir la pantalla"),
             Self::Ended(reason) => write!(f, "el sistema terminó la captura: {reason}"),
             Self::Failed(reason) => write!(f, "falló la captura: {reason}"),
         }

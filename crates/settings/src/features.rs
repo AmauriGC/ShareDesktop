@@ -107,7 +107,7 @@ pub const FEATURES: &[Feature] = &[
         "compartir",
         "Compartir mi escritorio",
         "Otro equipo muestra una pantalla de este",
-        &[System::Windows],
+        ALL,
     ),
     normal(
         "ver",
@@ -232,6 +232,5 @@ mod tests {
         assert!(!audio.is_on(Some(true), System::Windows));
         // Lo normal no se apaga desde aquí.
         assert!(feature("ver").unwrap().is_on(Some(false), System::Linux));
-        assert!(!feature("compartir").unwrap().is_on(None, System::Linux));
     }
 }

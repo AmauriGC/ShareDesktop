@@ -3577,6 +3577,7 @@ dependencies = [
  "sharedesktop-security",
  "sharedesktop-settings",
  "sharedesktop-transport",
+ "sharedesktop-video",
  "tauri",
  "tauri-build",
  "toml",
@@ -3596,6 +3597,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sharedesktop-control",
+ "sharedesktop-platform-linux",
  "sharedesktop-platform-windows",
  "sharedesktop-protocol",
  "sharedesktop-receiver",
@@ -3611,6 +3613,8 @@ version = "0.1.0"
 dependencies = [
  "ashpd",
  "pipewire",
+ "proptest",
+ "sharedesktop-video",
  "softbuffer",
  "tokio",
  "winit",

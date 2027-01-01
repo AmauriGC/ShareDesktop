@@ -17,6 +17,9 @@ sharedesktop-video.workspace = true
 [target.'cfg(windows)'.dependencies]
 sharedesktop-platform-windows.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+sharedesktop-platform-linux.workspace = true
+
 [dev-dependencies]
 serde_json.workspace = true
 sharedesktop-receiver.workspace = true

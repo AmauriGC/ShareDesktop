@@ -6,9 +6,10 @@ use sharedesktop_transport::Histogram;
 /// Tiempos del host en cada etapa.
 #[derive(Debug, Default)]
 pub struct Stages {
-    /// Desde que la pantalla cambia hasta que Windows avisa. No es parte del total.
+    /// Desde que la pantalla cambia hasta que el sistema entrega la imagen. En GNOME
+    /// incluye leerla de la GPU. No es parte del total.
     pub waited: Histogram,
-    /// Traer la imagen a la memoria o, con el patrón, dibujarla.
+    /// Traer la imagen a la memoria del programa o, con el patrón, dibujarla.
     pub capture: Histogram,
     pub convert: Histogram,
     pub encode: Histogram,
