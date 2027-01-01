@@ -106,7 +106,9 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 - Ubuntu: portal ScreenCast y PipeWire, solo con GNOME.
   - La pantalla la elige la persona en el diálogo del sistema, al empezar. El permiso se puede recordar, apagado al inicio: se guarda en la carpeta de las claves, con sus permisos, y es de un solo uso.
   - **La captura solo está abierta con un receptor y la sesión desbloqueada.** El resto del tiempo se cierra, aunque el permiso siga. Al abrirla otra vez, GNOME entrega la pantalla completa.
-  - El bloqueo lo avisa `org.gnome.ScreenSaver`, no la falta de imágenes: la captura seguiría con la pantalla de bloqueo. Se envía negro en ese momento, sin esperar el segundo de Windows. Si no se puede saber si está bloqueada, no se comparte.
+  - **Al bloquear, GNOME cierra la captura** con el mismo aviso que al retirar el permiso. Se envía negro en ese momento y se espera hasta 1,5 s para saber cuál de los dos fue.
+  - El bloqueo se sabe por dos avisos: `LockedHint` de logind, que GNOME cambia al cortar, y `org.gnome.ScreenSaver`, que llega al final de la animación y a veces no llega. Basta uno para ocultar. Si alguno no se puede consultar, no se comparte.
+  - Si fue un bloqueo, el receptor sigue conectado en negro y la captura se pide otra vez al desbloquear, con un permiso que solo vive en memoria si no se eligió recordarlo. Si se retiró el permiso, termina y no se reabre.
   - El cursor llega aparte y lo dibuja el host. GNOME manda su dibujo una sola vez, así que se conserva al reabrir.
   - Solo memoria compartida, sin DMA-BUF. Al copiar llegan de 40 a 44 imágenes por segundo de 60: se acepta por ahora ([tarea 007](tareas/007-plan.md)).
   - El fin del permiso se nota por dos vías: el portal cierra la sesión o el nodo de PipeWire desaparece.

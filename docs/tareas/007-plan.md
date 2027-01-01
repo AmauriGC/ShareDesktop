@@ -72,7 +72,7 @@ fn open(&mut self, wanted: Wanted) -> Result<Box<dyn FrameSource>, SourceError>;
 |---|---|
 | Cancelar el diálogo | «No se dio permiso para compartir». No es un error rojo |
 | Retirar el permiso | El receptor recibe el motivo y el host termina |
-| Bloquear la sesión | Negro tras 1 segundo, como en Windows. Si GNOME corta la captura, se avisa y se para. **Hay que ver en la laptop cuál de las dos ocurre** |
+| Bloquear la sesión | GNOME corta la captura. Negro al momento, el receptor sigue conectado y la captura se pide otra vez al desbloquear. Ver [Bloqueo de la sesión](#bloqueo-de-la-sesión) |
 | Cambia el tamaño | La sesión termina con el aviso actual, y se puede reconectar sin otro diálogo |
 | Receptor en el mismo equipo | Se avisa: en Linux no se puede ocultar su ventana de la captura |
 
@@ -87,6 +87,7 @@ Empieza cuando el usuario haya probado la A.
 2. El permiso se pide al pulsar Empezar. La pantalla aparece cuando se conecta el receptor, porque antes no se sabe su tamaño.
 3. Si el receptor se va, la pantalla **se queda** hasta detener. Así no hay otro diálogo al reconectar ni se mueven las ventanas por un corte de Wi-Fi. Si vuelve otro de distinto tamaño, se renegocia.
 4. Al detener, cerrar o morir el host desaparece sola: el portal cierra la sesión de quien se desconecta.
+   - **Al bloquear quizá también desaparezca**: la crea la misma sesión que GNOME cierra. Habría que crearla de nuevo al desbloquear, con el tamaño del receptor, y las ventanas que tenía pasarían a la otra pantalla. Hay que probar si GNOME las devuelve. El permiso guardado admite pantallas nuevas según el código del portal; no está comprobado. Es lo primero que se mira en la B.
 5. Lados impares se reducen un píxel, porque I420 los exige pares. La frecuencia no pasa de 60.
 6. Prueba de que no se escala: una imagen con líneas de un píxel, comparada con lo que dibuja `Scaler` a tamaño 1:1.
 
@@ -194,7 +195,7 @@ Ejecutada por el usuario en la laptop. **Aquí solo están las cifras que llegar
 Decisión del planificador:
 
 - **Pantalla nueva**: recibe casi todo lo que GNOME dibuja. Se usa «sin límite». Es una sola medición, no un resultado definitivo.
-- **Copiar**: 40 a 44 de 60 se acepta por ahora. Que la causa sea leer la imagen de la GPU con `MemFd` es una sospecha, no un hecho. Con el ratón quieto también ocurre, así que los avisos de cursor no lo explican solos.
+- **Copiar**: 40 a 44 de 60 se acepta por ahora. Que la causa sea leer la imagen de la GPU con `MemFd` es una sospecha, no un hecho. Con el ratón quieto también ocurre, pero eso **no** descarta los avisos de cursor, como se creyó: ver [Avisos de cursor sin ratón](#avisos-de-cursor-sin-ratón).
 - **DMA-BUF pasa a la parte C**, junto con VA-API, para valorar los dos a la vez y no bajar la imagen a memoria. Ninguno se hace en la A.
 - El host separa la captura de la codificación, para saber cuál limita.
 
@@ -206,7 +207,7 @@ El diálogo solo lo puede responder el usuario. Todo lo demás se probó en la l
 |---|---|
 | Abrir, soltar y reanudar la captura | La primera imagen llega de 11 a 58 ms después. También tras 20 s sin receptor |
 | Cursor | Dibujado en su sitio, también tras reanudar sin que GNOME repita su dibujo |
-| Aviso de bloqueo | La imagen se olvida unos 2 ms después. Con un servicio de bloqueo **simulado**: ese GNOME no tiene el suyo |
+| Aviso de bloqueo | La imagen se olvida unos 2 ms después. Con un servicio **simulado**, que no cerraba la captura: por eso no se vio el fallo de la Prueba 11 |
 | Sin servicio de bloqueo | Se niega a compartir |
 | El ayudante que avisa se reinicia | Negro, se vuelve a preguntar y sigue |
 | GNOME deja de compartir | Se nota con la captura abierta y cerrada |
@@ -224,3 +225,69 @@ Fallos que salieron ahí y se corrigieron:
 - Cuando GNOME corta, el flujo de PipeWire solo se queda quieto. Ahora se vigila que su nodo desaparezca.
 - Quien avisa del bloqueo es un proceso ayudante: que se reiniciara habría terminado la sesión.
 - El reloj del flujo de PipeWire no avanza con Mutter, y la espera salía vacía. Se lee el reloj monótono.
+
+## Bloqueo de la sesión
+
+**Fallo de la Prueba 11**: con Super+L la sesión terminó con «se retiró el permiso para compartir la pantalla» y no volvió.
+
+**Causa, confirmada en el código de GNOME Shell y Mutter 50.1**: al bloquear, GNOME Shell llama a `inhibit_remote_access()` y Mutter cierra todas las capturas y no admite nuevas hasta desbloquear. El portal manda el mismo `Closed` que al retirar el permiso.
+
+Los avisos, medidos con la pantalla de bloqueo real en un GNOME aislado:
+
+| Aviso | Cuándo llega tras el corte |
+|---|---|
+| `LockedHint` de logind | 0 a 2 ms |
+| `ActiveChanged` de `org.gnome.ScreenSaver` | 853 a 862 ms, y en cerca de la mitad de los bloqueos no llegó |
+
+### Qué se hace
+
+1. Si la captura termina, por el portal o por PipeWire, se envía negro al momento.
+2. Se espera el aviso de bloqueo: 500 ms el de logind y 1500 ms el de GNOME. Pueden llegar antes o después del corte.
+3. **Fue un bloqueo**: el receptor sigue conectado, en negro. No se pide nada hasta desbloquear.
+4. **Al desbloquear** se pide la captura con el permiso anterior (`restore_token`). Sin «Recordar» se usa `persist_mode` 1 y solo está en memoria. Si no sirve, sale el diálogo; cancelarlo termina.
+5. **No fue un bloqueo**: termina con «se retiró el permiso…» y no se reabre.
+6. Detener o cerrar durante el bloqueo lo cancela todo.
+
+Un aviso más tardío que esos plazos significa que primero se retiró el permiso. Límite conocido: retirarlo y bloquear en menos de medio segundo se toma por un bloqueo.
+
+### Pruebas
+
+Automáticas, con un portal falso: los dos órdenes de aviso, el corte visto solo por PipeWire, varios bloqueos seguidos, permiso retirado, detener durante el bloqueo y diálogo cancelado.
+
+Con GNOME 50.1 aislado, su portal, su diálogo y su pantalla de bloqueo, y el receptor en el mismo equipo. Ese GNOME no corta las capturas al bloquear por no tener pantalla: una extensión de prueba hace la misma llamada.
+
+| Caso | Resultado |
+|---|---|
+| Varios bloqueos seguidos | La misma conexión y sin diálogo. La imagen vuelve unos 0,3 s después de desbloquear |
+| Negro tras el corte | De 14 a 27 ms |
+| Retirar el permiso desde el indicador de GNOME | Negro a los 14 a 19 ms, termina 1,5 s después y no se reabre |
+| Retirarlo y bloquear 0,8 s después | Termina |
+| Detener durante el bloqueo | Termina y no se reabre al desbloquear |
+| Permiso guardado borrado durante el bloqueo | Sale el diálogo. Aceptar recupera la imagen; cancelar termina |
+| Bloquear con el diálogo abierto | Se cierra y se pide otra vez al desbloquear |
+| Elegir otra pantalla de distinto tamaño | «La pantalla compartida cambió de tamaño, de 1280x720 a 1920x1080; vuelve a conectarte». El host sigue |
+
+Desbloquear en menos de 0,85 s puede dejar a GNOME diciendo que sigue bloqueado. Entonces sigue el negro hasta que haya actividad.
+
+**Falta repetirlo en la sesión real del usuario.**
+
+## Avisos de cursor sin ratón
+
+Salió al probar con dos pantallas: a veces, al copiar, no llega **ninguna** imagen y la captura falla a los 10 s. Si pasa al reconectar o al desbloquear, el receptor ve negro.
+
+**Causa, en Mutter 50.1**: al copiar con el cursor aparte (modo 4), GNOME manda avisos de cursor aunque no se haya movido, porque a esa fuente le falta la función `is_cursor_metadata_valid`, que la pantalla nueva sí tiene. Cada aviso cuenta para el límite de frecuencia, y la imagen que viene detrás se descarta por llegar «demasiado pronto».
+
+Con dos pantallas, en el GNOME aislado y una prueba de cada opción:
+
+| Opción | ¿Llega imagen? |
+|---|---|
+| Como ahora | No: 0 imágenes y 148 avisos de cursor |
+| `maxFramerate` 30 | No |
+| `maxFramerate` 50 | No |
+| Reabrir el flujo de PipeWire | No |
+| Cursor incluido en la imagen (modo 2) | Sí, unas 49 por segundo y 5 descartadas |
+
+- Con una sola pantalla no se ha visto el fallo.
+- **Podría explicar los 40 a 44 por segundo de la COMPARACIÓN.** No está comprobado en la sesión real.
+- No se ha cambiado el modo: el 4 es el aprobado. Con el 2, mover el ratón obliga a codificar otra imagen.
+- **Propuesta**: medir el modo 2 en la laptop antes de decidir.

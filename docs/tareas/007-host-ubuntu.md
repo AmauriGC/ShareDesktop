@@ -56,7 +56,7 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 
 ## Criterios de aceptación
 
-- [ ] A: desde Ubuntu se comparte una pantalla y se ve en Windows, con cursor y colores correctos.
+- [x] A: desde Ubuntu se comparte una pantalla y se ve en Windows, con cursor y colores correctos.
 - [ ] A: cancelar el diálogo, retirar el permiso y bloquear la sesión se manejan con un mensaje claro.
 - [ ] A: a 1920x1080 y 60 Hz, retraso y etapas medidos en la laptop Ubuntu, con texto y con video.
 - [ ] B: aparece una pantalla nueva del tamaño del receptor y se puede arrastrar una ventana a ella.
@@ -67,7 +67,7 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 
 ## Informe
 
-**Parte A, copiar una pantalla.** La B y la C no se han empezado. Falta la prueba del usuario con el diálogo real, así que los tres criterios de la A siguen sin marcar.
+**Parte A, copiar una pantalla.** La B y la C no se han empezado. El usuario la vio en Windows con la Prueba 11: imagen, colores y cursor bien. El bloqueo falló y está corregido; falta que lo repita, así que los otros dos criterios de la A siguen sin marcar.
 
 ### Qué se hizo
 
@@ -83,10 +83,10 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 
 | Condición | Cómo se cumple |
 |---|---|
-| Bloqueo | Señal de `org.gnome.ScreenSaver`. Negro al llegar y nada hasta desbloquear. Si no se puede saber, no se comparte. **Falta medirlo en la sesión real**: el host escribe «Negro enviado X ms después del aviso de bloqueo» |
+| Bloqueo | Avisos de logind y de GNOME. Negro al cortarse la captura y nada hasta desbloquear. Si no se puede saber, no se comparte. En el GNOME aislado, de 14 a 27 ms. **Falta medirlo en la sesión real**: el host escribe «Negro enviado X ms después de ocultarse la pantalla» |
 | Sin receptor no se guarda nada | La captura se cierra del todo; solo sigue el permiso |
-| Cuándo se pide | Solo al pulsar Empezar |
-| Token | En la carpeta de las claves, con permisos 0600 y de un solo uso. No sale en registros ni mensajes |
+| Cuándo se pide | Al pulsar Empezar. Tras un bloqueo se pide otra vez al desbloquear; el diálogo solo sale si GNOME no acepta el permiso anterior |
+| Token | Con «Recordar», en la carpeta de las claves, con permisos 0600 y de un solo uso. Sin él, solo en memoria. No sale en registros ni mensajes |
 | Windows | CI en verde. Falta la prueba con pantalla real |
 
 ### Cambios respecto al plan y por qué
@@ -97,16 +97,19 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 
 ### Complicaciones
 
-Están en [el plan](007-plan.md), con los fallos que salieron contra un GNOME aislado y sus arreglos.
+- **Prueba 11: bloquear terminaba la sesión.** GNOME cierra la captura al bloquear, igual que al retirar el permiso. Ahora se distinguen, el receptor sigue en negro y la imagen vuelve al desbloquear. [Detalle](007-plan.md#bloqueo-de-la-sesión).
+- **Con dos pantallas, a veces no llega ninguna imagen**, por un fallo de GNOME 50.1 al copiar con el cursor aparte. **Sin corregir**: la solución cambia el modo de cursor aprobado. [Detalle y propuesta](007-plan.md#avisos-de-cursor-sin-ratón).
+
+Las demás están en [el plan](007-plan.md), con los fallos que salieron contra un GNOME aislado y sus arreglos.
 
 ### Verificaciones
 
 | Comprobación | Resultado |
 |---|---|
-| fmt, clippy y pruebas en la laptop Ubuntu | Sin errores: 216 pasan y 2 omitidas |
+| fmt, clippy y pruebas en la laptop Ubuntu | Sin errores: 227 pasan y 2 omitidas |
 | CI, Windows y Ubuntu | En verde en el commit `533cfe1`. Antes falló en Windows por una variable sin usar en una prueba, ya corregida |
 | Paquetes | En verde en `533cfe1`, con el borrador privado «Prueba 11». Se instala y se usa en Ubuntu 24.04 y 26.04 limpios y en Arch; Ubuntu 22.04 lo rechaza |
-| Captura, cursor, reconexión, bloqueo simulado y corte, con GNOME 50.1 aislado | Bien. Cifras en el plan |
+| Captura, cursor, reconexión, bloqueo, permiso retirado y diálogo, con GNOME 50.1 aislado | Bien. Cifras en el plan |
 | `AvailableSourceTypes` en la sesión real | Ofrece copiar |
 
 **Los 60 Hz no se cumplen al copiar**: 40 a 44 imágenes por segundo, medidas por el usuario. Aceptado por ahora por el planificador. En el GNOME aislado salieron 40, sin códec ni red.
@@ -115,13 +118,14 @@ Están en [el plan](007-plan.md), con los fallos que salieron contra un GNOME ai
 
 ### Sin comprobar
 
-- El diálogo real: aceptar, cancelar, recordar y retirar el permiso desde GNOME.
-- El tiempo del negro con el bloqueo real.
-- Verlo en Windows, con colores, cursor, texto y video, y las etapas completas a 1920x1080.
-- Cambiar la resolución mientras se comparte: solo con pruebas automáticas.
+- En la sesión real: cancelar, recordar, retirar el permiso y el bloqueo corregido, con el tiempo del negro.
+- Texto y video en Windows, con las etapas completas a 1920x1080.
+- Cambiar la resolución mientras se comparte: solo con pruebas automáticas y eligiendo otra pantalla en el GNOME aislado.
 - Arch, y GNOME 46 de Ubuntu 24.04. Ahí el paquete se instala, pero no hay sesión gráfica donde compartir.
 
 ### Pendientes, dudas e ideas
 
 - Falta la tabla COMPARACIÓN completa en el plan: solo llegaron las cifras de la decisión.
+- Decidir el modo de cursor al copiar, tras medir el 2 en la laptop.
+- Parte B: la pantalla nueva quizá desaparezca al bloquear y haya que crearla de nuevo.
 - DMA-BUF y VA-API se valoran juntos en la parte C.
