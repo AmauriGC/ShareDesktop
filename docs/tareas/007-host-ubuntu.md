@@ -1,6 +1,6 @@
 # 007 - Compartir desde Ubuntu
 
-- Estado: en curso
+- Estado: en revisión
 - Rama: `feat/host-ubuntu`
 - Depende de: 006
 
@@ -63,8 +63,65 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 - [ ] B: al detener, cerrar o morir el host, la pantalla nueva desaparece y las ventanas vuelven.
 - [ ] B: a pantalla completa en el receptor, la imagen no se escala.
 - [ ] Windows sigue igual. fmt, clippy y test sin errores en los dos sistemas.
-- [ ] Los paquetes instalan lo necesario en un Ubuntu limpio.
+- [x] Los paquetes instalan lo necesario en un Ubuntu limpio.
 
 ## Informe
 
-_Lo completa el implementador._
+**Parte A, copiar una pantalla.** La B y la C no se han empezado. Falta la prueba del usuario con el diálogo real, así que los tres criterios de la A siguen sin marcar.
+
+### Qué se hizo
+
+- `crates/platform-linux`: portal ScreenCast y PipeWire, con memoria compartida, cursor aparte, cambios de tamaño, bloqueo de sesión y fin del permiso.
+- **Traits de `video`**: `ScreenCapture::kinds()` dice qué se puede compartir y `open` recibe qué pantalla. `FrameSource` dice si terminó y cuántas imágenes entregó el sistema. Windows solo cambia en esas firmas.
+- **Permiso**: se pide al pulsar Empezar, antes de emparejar. Cancelar avisa y vuelve a Inicio. Recordarlo está apagado al inicio y se puede olvidar.
+- **Aplicación**: en Ubuntu ofrece «Copiar una pantalla» si el portal la ofrece. Si no, sigue «Probar la conexión».
+- **Estado y resumen del host** separan lo que entrega el sistema de lo que se envía, y la captura de la codificación.
+- Receptor en el mismo equipo: avisa del túnel de espejos.
+- Paquetes, `README.md`, `CONTRIBUTING.md` y `ARQUITECTURA.md` al día.
+
+### Condiciones de la respuesta
+
+| Condición | Cómo se cumple |
+|---|---|
+| Bloqueo | Señal de `org.gnome.ScreenSaver`. Negro al llegar y nada hasta desbloquear. Si no se puede saber, no se comparte. **Falta medirlo en la sesión real**: el host escribe «Negro enviado X ms después del aviso de bloqueo» |
+| Sin receptor no se guarda nada | La captura se cierra del todo; solo sigue el permiso |
+| Cuándo se pide | Solo al pulsar Empezar |
+| Token | En la carpeta de las claves, con permisos 0600 y de un solo uso. No sale en registros ni mensajes |
+| Windows | CI en verde. Falta la prueba con pantalla real |
+
+### Cambios respecto al plan y por qué
+
+- **Sin receptor se cierra la captura**, en vez de dejarla abierta e ignorarla. Gasta menos y al reabrir GNOME manda la pantalla entera.
+- **El fin se vigila por dos vías**, el portal y el nodo de PipeWire: el estado del flujo no lo avisa.
+- `fit` y la pantalla nueva de los traits quedan para la parte B: ahora no los usaría nadie.
+
+### Complicaciones
+
+Están en [el plan](007-plan.md), con los fallos que salieron contra un GNOME aislado y sus arreglos.
+
+### Verificaciones
+
+| Comprobación | Resultado |
+|---|---|
+| fmt, clippy y pruebas en la laptop Ubuntu | Sin errores: 216 pasan y 2 omitidas |
+| CI, Windows y Ubuntu | En verde en el commit `533cfe1`. Antes falló en Windows por una variable sin usar en una prueba, ya corregida |
+| Paquetes | En verde en `533cfe1`, con el borrador privado «Prueba 11». Se instala y se usa en Ubuntu 24.04 y 26.04 limpios y en Arch; Ubuntu 22.04 lo rechaza |
+| Captura, cursor, reconexión, bloqueo simulado y corte, con GNOME 50.1 aislado | Bien. Cifras en el plan |
+| `AvailableSourceTypes` en la sesión real | Ofrece copiar |
+
+**Los 60 Hz no se cumplen al copiar**: 40 a 44 imágenes por segundo, medidas por el usuario. Aceptado por ahora por el planificador. En el GNOME aislado salieron 40, sin códec ni red.
+
+«Windows sigue igual» queda sin marcar hasta probarlo con una pantalla real.
+
+### Sin comprobar
+
+- El diálogo real: aceptar, cancelar, recordar y retirar el permiso desde GNOME.
+- El tiempo del negro con el bloqueo real.
+- Verlo en Windows, con colores, cursor, texto y video, y las etapas completas a 1920x1080.
+- Cambiar la resolución mientras se comparte: solo con pruebas automáticas.
+- Arch, y GNOME 46 de Ubuntu 24.04. Ahí el paquete se instala, pero no hay sesión gráfica donde compartir.
+
+### Pendientes, dudas e ideas
+
+- Falta la tabla COMPARACIÓN completa en el plan: solo llegaron las cifras de la decisión.
+- DMA-BUF y VA-API se valoran juntos en la parte C.
