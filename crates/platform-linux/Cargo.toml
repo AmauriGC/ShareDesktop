@@ -8,7 +8,9 @@ publish.workspace = true
 
 # Pasa a `dependencies` cuando la captura la use; por ahora solo las pruebas y el ejemplo.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+ashpd.workspace = true
 pipewire.workspace = true
+tokio.workspace = true
 
 # Igual que el workspace, salvo que aquí se permite `unsafe` con su explicación.
 [lints.rust]
