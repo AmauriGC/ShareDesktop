@@ -107,8 +107,8 @@ Las demás están en [el plan](007-plan.md), con los fallos que salieron contra 
 | Comprobación | Resultado |
 |---|---|
 | fmt, clippy y pruebas en la laptop Ubuntu | Sin errores: 227 pasan y 2 omitidas |
-| CI, Windows y Ubuntu | En verde en el commit `533cfe1`. Antes falló en Windows por una variable sin usar en una prueba, ya corregida |
-| Paquetes | En verde en `533cfe1`, con el borrador privado «Prueba 11». Se instala y se usa en Ubuntu 24.04 y 26.04 limpios y en Arch; Ubuntu 22.04 lo rechaza |
+| CI, Windows y Ubuntu | En verde en el commit `0e87622` |
+| Paquetes | En verde en `0e87622`, con el borrador privado «Prueba 13». El intento anterior falló en Windows por una prueba intermitente: su receptor cerraba sin esperar al host. Se corrigió la prueba; la causa encaja, pero no se pudo reproducir en Linux. Se instala y se usa en Ubuntu 24.04 y 26.04 limpios y en Arch; Ubuntu 22.04 lo rechaza |
 | Captura, cursor, reconexión, bloqueo, permiso retirado y diálogo, con GNOME 50.1 aislado | Bien. Cifras en el plan |
 | `AvailableSourceTypes` en la sesión real | Ofrece copiar |
 
