@@ -8,6 +8,7 @@
 mod capture;
 mod cursor;
 mod format;
+mod keeper;
 mod lock;
 mod portal;
 mod shared;

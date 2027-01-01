@@ -112,7 +112,11 @@ function avisos() {
   const lista = [];
   const c = v.compartiendo;
   if (c) {
-    const texto = c.preguntando ? 'Elige la pantalla en el diálogo del sistema. Todavía no se comparte nada' : c.equipo ? `Compartiendo ${c.que} con ${c.equipo.nombre}` : c.codigo ? `Esperando a emparejar para compartir ${c.que}` : `Compartiendo ${c.que}. Todavía no hay nadie conectado`;
+    const conQuien = c.equipo ? ` ${c.equipo.nombre} sigue conectado y ve negro` : '';
+    const texto = c.preguntando ? 'Elige la pantalla en el diálogo del sistema. Todavía no se comparte nada'
+      : c.acceso === 'bloqueada' ? `Sesión bloqueada.${conQuien || ' No se comparte nada'}`
+      : c.acceso === 'preguntando' ? `El sistema pide elegir la pantalla otra vez: quizá la anterior ya no está.${conQuien}`
+      : c.equipo ? `Compartiendo ${c.que} con ${c.equipo.nombre}` : c.codigo ? `Esperando a emparejar para compartir ${c.que}` : `Compartiendo ${c.que}. Todavía no hay nadie conectado`;
     lista.push(h('div', { clase: 'aviso marcha', 'data-clave': 'compartir' }, icono('export'), h('span', null, h('strong', null, texto)),
       boton('Detener', 'stop', () => pedir({ pide: 'detener_compartir' }))));
   }

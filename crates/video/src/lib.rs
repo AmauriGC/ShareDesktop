@@ -14,5 +14,6 @@ pub use frame::{I420Frame, MAX_HEIGHT, MAX_WIDTH, MIN_SIDE, Planes, PlanesMut, c
 pub use openh264::{Content, KEYFRAME_INTERVAL, OpenH264Decoder, OpenH264Encoder, default_bitrate};
 pub use pointer::{Compositor, Pointer, PointerPixel};
 pub use source::{
-    Captured, FrameSource, Kind, Screen, ScreenCapture, SourceError, Timing, Wanted, video_size,
+    Access, Captured, FrameSource, Kind, Screen, ScreenCapture, SourceError, Timing, Wanted,
+    video_size,
 };

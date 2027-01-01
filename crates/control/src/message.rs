@@ -79,6 +79,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         motivo: Option<String>,
     },
+    /// Cambió si el host puede mostrar su pantalla.
+    #[serde(rename = "acceso")]
+    Access { estado: Access },
     /// Terminó una sesión. El host sigue esperando al siguiente.
     #[serde(rename = "desconectado")]
     Disconnected { motivo: String },
@@ -100,6 +103,21 @@ pub enum Event {
     #[serde(rename = "fin")]
     End { motivo: String },
     /// De una versión más nueva: se ignora.
+    #[serde(other, rename = "desconocido")]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Access {
+    #[serde(rename = "abierto")]
+    Open,
+    /// La sesión está bloqueada: se envía negro.
+    #[serde(rename = "bloqueada")]
+    Locked,
+    /// Después de un bloqueo, el sistema pregunta otra vez qué pantalla compartir.
+    #[serde(rename = "preguntando")]
+    Asking,
+    /// De una versión más nueva.
     #[serde(other, rename = "desconocido")]
     Unknown,
 }
@@ -237,6 +255,9 @@ mod tests {
     fn lo_nuevo_se_ignora_y_lo_absurdo_se_rechaza() {
         let newer = "{\"v\":1,\"evento\":\"holograma\",\"x\":1}";
         assert_eq!(decode::<Event>(newer), Ok(Event::Unknown));
+        let newer = "{\"v\":1,\"evento\":\"acceso\",\"estado\":\"a_medias\"}";
+        let estado = Access::Unknown;
+        assert_eq!(decode::<Event>(newer), Ok(Event::Access { estado }));
         let extra = "{\"v\":1,\"orden\":\"parar\",\"ya\":true}";
         assert_eq!(decode::<Command>(extra), Ok(Command::Stop));
         for bad in [

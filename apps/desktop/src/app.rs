@@ -6,7 +6,9 @@ use std::{
 };
 
 use serde::Deserialize;
-use sharedesktop_control::{Command, Event, Launch, PairingCode, Program, QualityChange, Status};
+use sharedesktop_control::{
+    Access, Command, Event, Launch, PairingCode, Program, QualityChange, Status,
+};
 use sharedesktop_security::{Peer, Permission, Store};
 use sharedesktop_settings::{
     Base, HZ_OPTIONS, ImageOverrides, ImageSettings, MBPS_RANGE, Quality, Settings, SettingsFile,
@@ -177,6 +179,8 @@ pub(crate) struct Sharing {
     pub what: String,
     /// El diálogo del sistema está esperando una respuesta.
     pub is_asking: bool,
+    /// Si el host puede mostrar la pantalla elegida.
+    pub access: Access,
     pub address: Option<String>,
     pub code: Option<Code>,
     pub peer: Option<Connected>,
@@ -506,6 +510,7 @@ impl App {
             program,
             what,
             is_asking: matches!(screen, Some(Which::System(_))),
+            access: Access::Open,
             address: None,
             code: None,
             peer: None,
@@ -583,6 +588,7 @@ impl App {
                 sharing.is_asking = false;
                 sharing.address = Some(direccion);
             }
+            Event::Access { estado } => sharing.access = estado,
             Event::Connected {
                 nombre,
                 huella,

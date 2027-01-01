@@ -32,7 +32,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 enum Event {
     Image(u8),
     Lost,
-    Locked,
+    Hidden,
     Resized,
     Error(SourceError),
 }
@@ -42,7 +42,7 @@ struct Fake {
     size: (usize, usize),
     image: Option<I420Frame>,
     lost: bool,
-    locked: Option<Instant>,
+    hidden: Option<Instant>,
 }
 
 impl FrameSource for Fake {
@@ -63,7 +63,7 @@ impl FrameSource for Fake {
                 image.planes_mut().y.fill(luma);
                 self.image = Some(image);
                 self.lost = false;
-                self.locked = None;
+                self.hidden = None;
                 return Ok(Captured::New(Timing {
                     captured: Instant::now(),
                     capture: Duration::ZERO,
@@ -72,7 +72,7 @@ impl FrameSource for Fake {
                 }));
             }
             Some(Event::Lost) => self.lost = true,
-            Some(Event::Locked) => self.locked = Some(Instant::now()),
+            Some(Event::Hidden) => self.hidden = Some(Instant::now()),
             Some(Event::Resized) => {
                 self.size = (640, 360);
                 return Ok(Captured::SizeChanged);
@@ -80,8 +80,8 @@ impl FrameSource for Fake {
             Some(Event::Error(error)) => return Err(error),
             None => {}
         }
-        Ok(if let Some(since) = self.locked {
-            Captured::Locked(since)
+        Ok(if let Some(since) = self.hidden {
+            Captured::Hidden(since)
         } else if self.lost {
             Captured::Unavailable
         } else {
@@ -130,7 +130,7 @@ fn start(test: &str, before: Vec<Event>) -> (Sender<Event>, Host, Result<Client,
             // Imagen de antes de conectarse.
             image: I420Frame::new(width, height).ok(),
             lost: false,
-            locked: None,
+            hidden: None,
         };
         let options = Options {
             content: Content::Screen,
@@ -311,7 +311,7 @@ fn al_bloquear_la_sesion_el_negro_sale_al_momento() {
     client.until_quiet();
 
     let locked = Instant::now();
-    events.send(Event::Locked).unwrap();
+    events.send(Event::Hidden).unwrap();
     let black = client.frame(TIMEOUT).unwrap();
     assert!(locked.elapsed() < AT_ONCE, "{:?}", locked.elapsed());
     assert!(black.keyframe && is(black.luma, BLACK), "{}", black.luma);
@@ -325,6 +325,25 @@ fn al_bloquear_la_sesion_el_negro_sale_al_momento() {
 }
 
 #[test]
+fn varios_bloqueos_seguidos_no_desconectan() {
+    let (events, host, client) = start("varios_bloqueos", vec![Event::Image(100)]);
+    let mut client = client.unwrap();
+    client.until_quiet();
+    for luma in [120, 150, 180] {
+        events.send(Event::Hidden).unwrap();
+        let black = client.frame(TIMEOUT).unwrap();
+        assert!(black.keyframe && is(black.luma, BLACK), "{}", black.luma);
+        assert!(client.until_quiet().is_empty());
+        events.send(Event::Image(luma)).unwrap();
+        let frame = client.frame(TIMEOUT).unwrap();
+        assert!(frame.keyframe && is(frame.luma, luma), "{}", frame.luma);
+        client.until_quiet();
+    }
+    client.leave();
+    assert!(!host.join().unwrap().unwrap().source_ended);
+}
+
+#[test]
 fn el_negro_al_bloquear_tampoco_espera_a_la_red() {
     let (events, host, client) = start("bloqueo_con_limite", vec![Event::Image(100)]);
     let mut client = client.unwrap();
@@ -333,7 +352,7 @@ fn el_negro_al_bloquear_tampoco_espera_a_la_red() {
     events.send(Event::Image(180)).unwrap();
     thread::sleep(Duration::from_millis(100));
     let locked = Instant::now();
-    events.send(Event::Locked).unwrap();
+    events.send(Event::Hidden).unwrap();
     let black = client.frame(TIMEOUT).unwrap();
     assert!(locked.elapsed() < AT_ONCE, "{:?}", locked.elapsed());
     assert!(black.keyframe && is(black.luma, BLACK), "{}", black.luma);
@@ -346,7 +365,7 @@ fn el_negro_al_bloquear_tampoco_espera_a_la_red() {
 
 #[test]
 fn conectarse_con_la_sesion_bloqueada_recibe_negro() {
-    let (events, host, client) = start("conectarse_bloqueada", vec![Event::Locked]);
+    let (events, host, client) = start("conectarse_bloqueada", vec![Event::Hidden]);
     let mut client = client.unwrap();
     let seen = client.until_quiet();
     assert_eq!(seen.len(), 1);
@@ -381,7 +400,7 @@ fn cambiar_de_tamano_termina_con_un_motivo_claro() {
     let mut client = client.unwrap();
     client.frame(TIMEOUT).unwrap();
     events.send(Event::Resized).unwrap();
-    assert!(client.bye().contains("cambió de resolución"));
+    assert!(client.bye().contains("de 320x180 a 640x360"));
     drop(client);
     assert!(!host.join().unwrap().unwrap().source_ended);
 }

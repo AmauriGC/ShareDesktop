@@ -118,6 +118,7 @@ fn sharing(sharing: &Sharing) -> Value {
     json!({
         "que": sharing.what,
         "preguntando": sharing.is_asking,
+        "acceso": sharing.access,
         "direccion": sharing.address,
         "codigo": sharing.code.as_ref().map(|code| json!({
             "texto": code.code.reveal(),

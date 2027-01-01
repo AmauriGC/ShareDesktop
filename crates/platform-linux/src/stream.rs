@@ -2,7 +2,6 @@
 
 use std::{
     ffi::c_int,
-    os::fd::OwnedFd,
     ptr::NonNull,
     sync::Arc,
     thread::JoinHandle,
@@ -27,6 +26,8 @@ use pipewire::{
 
 use crate::{
     format::{self, Claimed},
+    keeper::WITHDRAWN,
+    portal::Remote,
     shared::{Image, Shared},
 };
 
@@ -40,13 +41,14 @@ pub struct Capture {
 }
 
 impl Capture {
-    pub fn start(remote: OwnedFd, node: u32, shared: Arc<Shared>) -> Result<Self, String> {
+    pub fn start(remote: Remote, shared: Arc<Shared>) -> Result<Self, String> {
+        let session = shared.session();
         let (stop, stopped) = channel::channel();
         let thread = std::thread::Builder::new()
             .name("captura".into())
             .spawn(move || {
-                if let Err(error) = run(remote, node, &shared, stopped) {
-                    shared.end(format!("PipeWire falló: {error}"));
+                if let Err(error) = run(remote, session, &shared, stopped) {
+                    shared.cut(session, format!("PipeWire falló: {error}"));
                 }
             })
             .map_err(|error| error.to_string())?;
@@ -69,23 +71,26 @@ impl Drop for Capture {
 
 struct Receiver {
     shared: Arc<Shared>,
+    /// Qué captura es, para que un aviso atrasado no corte la siguiente.
+    session: u64,
     main_loop: MainLoopRc,
     size: Option<(u32, u32)>,
 }
 
 impl Receiver {
-    fn end(&self, reason: &str) {
-        self.shared.end(reason);
+    fn cut(&self, reason: &str) {
+        self.shared.cut(self.session, reason);
         self.main_loop.quit();
     }
 }
 
 fn run(
-    remote: OwnedFd,
-    node: u32,
+    remote: Remote,
+    session: u64,
     shared: &Arc<Shared>,
     stopped: channel::Receiver<()>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let Remote { connection, node } = remote;
     pipewire::init();
     let main_loop = MainLoopRc::new(None)?;
     let _stopped = stopped.attach(main_loop.loop_(), {
@@ -93,7 +98,7 @@ fn run(
         move |()| main_loop.quit()
     });
     let context = ContextRc::new(&main_loop, None)?;
-    let core = context.connect_fd_rc(remote, None)?;
+    let core = context.connect_fd_rc(connection, None)?;
     let stream = StreamBox::new(
         &core,
         "sharedesktop",
@@ -112,7 +117,7 @@ fn run(
             let (shared, main_loop) = (shared.clone(), main_loop.clone());
             move |id| {
                 if id == node {
-                    shared.end("el sistema dejó de compartir la pantalla");
+                    shared.cut(session, WITHDRAWN);
                     main_loop.quit();
                 }
             }
@@ -121,17 +126,18 @@ fn run(
     let replies = format::replies()?;
     let receiver = Receiver {
         shared: shared.clone(),
+        session,
         main_loop: main_loop.clone(),
         size: None,
     };
     let _listener = stream
         .add_local_listener_with_user_data(receiver)
         .state_changed(|_, receiver, _, new| match new {
-            // Ninguno de los dos tiene vuelta atrás.
+            // Ninguno de los dos tiene vuelta atrás: haría falta otra captura.
             StreamState::Error(error) => {
-                receiver.end(&format!("el sistema cortó la imagen: {error}"));
+                receiver.cut(&format!("el sistema cortó la imagen: {error}"));
             }
-            StreamState::Unconnected => receiver.end("el sistema cortó la imagen"),
+            StreamState::Unconnected => receiver.cut("el sistema cortó la imagen"),
             _ => {}
         })
         .param_changed(move |stream, receiver, id, param| {
@@ -144,11 +150,11 @@ fn run(
                 .ok()
                 .and_then(|_| format::accepted_size(&format));
             if receiver.size.is_none() {
-                return receiver.end("el formato de la imagen no está admitido");
+                return receiver.cut("el formato de la imagen no está admitido");
             }
             let mut params: Vec<&Pod> = replies.iter().filter_map(|b| Pod::from_bytes(b)).collect();
             if let Err(error) = stream.update_params(&mut params) {
-                receiver.end(&format!("PipeWire falló: {error}"));
+                receiver.cut(&format!("PipeWire falló: {error}"));
             }
         })
         .process(|stream, receiver| receive(stream, receiver))

@@ -117,6 +117,8 @@ const casos = {
   vacio() { vista.equipos = []; },
   codigo() { vista.compartiendo = { que: 'la pantalla 1', direccion: '192.0.2.20:7420', codigo: { texto: '123456', intentos: 3, segundos: 94 }, equipo: null, estado: null }; },
   preguntando() { vista.compartiendo = { que: 'una pantalla', preguntando: true, direccion: null, codigo: null, equipo: null, estado: null }; },
+  bloqueada() { casos.activo(); vista.viendo = null; vista.compartiendo.acceso = 'bloqueada'; },
+  otra_vez() { casos.activo(); vista.viendo = null; vista.compartiendo.acceso = 'preguntando'; },
   conectando() { vista.viendo = { direccion: '192.0.2.10:7420', nombre: 'Portátil del salón', emparejando: false, falta_codigo: false, equipo: null, estado: null }; },
   escribir() { vista.viendo = { direccion: '192.0.2.10:7420', emparejando: true, falta_codigo: true, equipo: null, estado: null }; },
   activo() {

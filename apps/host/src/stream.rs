@@ -78,8 +78,8 @@ pub struct Stream<'a> {
     blank: bool,
     /// Desde cuándo no llega una imagen por falta de acceso.
     lost_since: Option<Instant>,
-    /// Cuándo se bloqueó la sesión, si el negro todavía no se envió.
-    locked: Option<Instant>,
+    /// Cuándo se ocultó la pantalla, si el negro todavía no se envió.
+    hidden: Option<Instant>,
     /// Hay que enviar algo aunque la pantalla no cambie.
     resend: bool,
     refine_left: u32,
@@ -130,7 +130,7 @@ impl<'a> Stream<'a> {
             black,
             blank: prepared.unavailable,
             lost_since: prepared.unavailable.then(Instant::now),
-            locked: None,
+            hidden: None,
             resend: prepared.unavailable,
             refine_left: 0,
             refining: false,
@@ -161,6 +161,10 @@ impl<'a> Stream<'a> {
 
     pub fn omitted_encoding(&self) -> u64 {
         self.pacer.omitted()
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        self.source.size()
     }
 
     pub fn delivered(&self) -> Option<u64> {
@@ -265,6 +269,7 @@ impl<'a> Stream<'a> {
 
     /// Cuenta cómo va la sesión, una vez por segundo.
     fn report(&mut self) {
+        crate::tell_access(self.source, &self.options.reporter);
         let delivered = self.source.delivered();
         let status = self
             .pulse
@@ -328,7 +333,7 @@ impl<'a> Stream<'a> {
                     self.lose_access();
                     self.blank_if_lost();
                 }
-                Ok(Captured::Locked(since)) => self.hide(since),
+                Ok(Captured::Hidden(since)) => self.hide(since),
                 Ok(Captured::SizeChanged) => return Ok(Some(End::Resized)),
                 Err(error) => return Ok(Some(End::Source(error))),
             }
@@ -388,7 +393,7 @@ impl<'a> Stream<'a> {
                 self.lose_access();
                 self.send_unchanged(connection)?;
             }
-            Ok(Captured::Locked(since)) => {
+            Ok(Captured::Hidden(since)) => {
                 self.pacer.resume(Instant::now());
                 self.hide(since);
                 self.send_unchanged(connection)?;
@@ -419,16 +424,13 @@ impl<'a> Stream<'a> {
         }
     }
 
-    /// La sesión está bloqueada: negro ya, sin el margen de una interrupción corta.
+    /// La sesión se bloqueó o el sistema cortó la captura: negro ya, sin el margen de una
+    /// interrupción corta. La fuente cuenta por qué cuando lo sabe.
     fn hide(&mut self, since: Instant) {
         self.held = None;
-        if self.lost_since.is_none() {
-            let message = "La sesión está bloqueada: se envía negro hasta desbloquearla";
-            self.options.reporter.say(message);
-            self.lost_since = Some(since);
-        }
+        self.lost_since.get_or_insert(since);
         if !self.blank {
-            self.locked = Some(since);
+            self.hidden = Some(since);
             self.go_black();
         }
     }
@@ -538,9 +540,9 @@ impl<'a> Stream<'a> {
             }
             self.data = frame.data;
         }
-        if let Some(since) = self.locked.take() {
+        if let Some(since) = self.hidden.take() {
             self.options.reporter.console(&format!(
-                "Negro enviado {:.1} ms después del aviso de bloqueo",
+                "Negro enviado {:.1} ms después de ocultarse la pantalla",
                 since.elapsed().as_secs_f64() * 1000.0
             ));
         }

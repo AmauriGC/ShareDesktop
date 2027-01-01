@@ -3,7 +3,7 @@
 use std::{
     future::poll_fn,
     os::fd::OwnedFd,
-    pin::pin,
+    pin::{Pin, pin},
     sync::{Arc, mpsc as std_mpsc},
     task::Poll,
     thread::JoinHandle,
@@ -15,12 +15,20 @@ use ashpd::{
         PersistMode, ResponseError, Session,
         screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType},
     },
-    zbus::export::futures_core::Stream,
+    zbus::{Connection, export::futures_core::Stream},
 };
 use sharedesktop_video::SourceError;
-use tokio::{runtime::Runtime, sync::mpsc};
+use tokio::{
+    runtime::Runtime,
+    sync::{mpsc, oneshot},
+};
 
-use crate::{capture::Remember, lock, shared::Shared};
+use crate::{
+    capture::Remember,
+    keeper::{Desktop, Keeper, Memory, Order},
+    lock,
+    shared::Shared,
+};
 
 /// Lo que se espera a que la persona responda el diálogo.
 const DIALOG: Duration = Duration::from_secs(300);
@@ -29,15 +37,16 @@ const REPLY: Duration = Duration::from_secs(10);
 /// Solo para saber qué ofrece: puede retrasar la ventana de la aplicación.
 const QUERY: Duration = Duration::from_secs(3);
 
-type Remote = Result<OwnedFd, String>;
-type Opened = Result<u32, SourceError>;
+/// Con qué conectarse a la pantalla elegida.
+pub struct Remote {
+    pub connection: OwnedFd,
+    pub node: u32,
+}
 
 /// Un permiso en vigor. Al soltarlo se devuelve.
 pub struct Portal {
-    /// La pantalla elegida, para PipeWire.
-    pub node: u32,
     /// `None` solo al soltarlo.
-    requests: Option<mpsc::UnboundedSender<std_mpsc::Sender<Remote>>>,
+    requests: Option<mpsc::UnboundedSender<Order<Remote>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -50,22 +59,45 @@ impl Portal {
         let (requests, orders) = mpsc::unbounded_channel();
         let (ready, answer) = std_mpsc::channel();
         let runtime = runtime().map_err(SourceError::Failed)?;
+        let persist = match remember {
+            Some(_) => PersistMode::ExplicitlyRevoked,
+            // Mientras viva esta conexión: hace falta para seguir tras un bloqueo.
+            None => PersistMode::Application,
+        };
+        let memory = remember.map_or(Memory::Here(None), Memory::Saved);
         let thread = std::thread::Builder::new()
             .name("portal".into())
-            .spawn(move || runtime.block_on(run(&shared, remember, &ready, orders)))
+            .spawn(move || {
+                runtime.block_on(async {
+                    match connect().await {
+                        Ok(connection) => {
+                            let desktop = PortalDesktop {
+                                connection,
+                                persist,
+                                session: None,
+                            };
+                            Keeper::new(desktop, shared, memory, orders)
+                                .run(&ready)
+                                .await;
+                        }
+                        Err(reason) => {
+                            let _ = ready.send(Err(SourceError::Failed(reason)));
+                        }
+                    }
+                });
+            })
             .map_err(|error| SourceError::Failed(error.to_string()))?;
-        let node = answer
+        answer
             .recv()
             .map_err(|_| SourceError::Failed("el portal no respondió".into()))??;
         Ok(Self {
-            node,
             requests: Some(requests),
             thread: Some(thread),
         })
     }
 
     /// Una conexión nueva con PipeWire, que solo ve la pantalla elegida.
-    pub fn remote(&self) -> Remote {
+    pub fn remote(&self) -> Result<Remote, String> {
         let closed = || "el permiso terminó".to_string();
         let (reply, answer) = std_mpsc::channel();
         let requests = self.requests.as_ref().ok_or_else(closed)?;
@@ -113,112 +145,140 @@ pub fn can_copy() -> Result<bool, String> {
     })
 }
 
-async fn run(
-    shared: &Shared,
-    remember: Option<Box<dyn Remember>>,
-    ready: &std_mpsc::Sender<Opened>,
-    orders: mpsc::UnboundedReceiver<std_mpsc::Sender<Remote>>,
-) {
-    let session = async {
-        let portal = within(REPLY, Screencast::new())
-            .await
-            .map_err(SourceError::Failed)?
-            .map_err(failed)?;
-        let session = within(REPLY, portal.create_session(Default::default()))
-            .await
-            .map_err(SourceError::Failed)?
-            .map_err(failed)?;
-        Ok((portal, session))
-    };
-    let (portal, session) = match session.await {
-        Ok(opened) => opened,
-        Err(error) => {
-            let _ = ready.send(Err(error));
-            return;
-        }
-    };
-    if let Err(error) = follow(shared, &portal, &session, remember, ready, orders).await {
-        let _ = ready.send(Err(error));
-    }
-    // Devuelve el permiso. Si GNOME ya la cerró, falla y da igual.
-    let _ = within(QUERY, session.close()).await;
+async fn connect() -> Result<Connection, String> {
+    within(REPLY, Connection::session())
+        .await?
+        .map_err(|error| error.to_string())
 }
 
-async fn follow(
-    shared: &Shared,
-    portal: &Screencast,
-    session: &Session<Screencast>,
-    mut remember: Option<Box<dyn Remember>>,
-    ready: &std_mpsc::Sender<Opened>,
-    mut orders: mpsc::UnboundedReceiver<std_mpsc::Sender<Remote>>,
-) -> Result<(), SourceError> {
-    let token = remember.as_mut().and_then(|remember| remember.take());
-    let options = SelectSourcesOptions::default()
-        .set_sources(SourceType::MONITOR)
-        // Aparte de la imagen, para que mover solo el ratón también llegue.
-        .set_cursor_mode(CursorMode::METADATA)
-        .set_multiple(false)
-        .set_restore_token(token.as_deref())
-        .set_persist_mode(match remember {
-            Some(_) => PersistMode::ExplicitlyRevoked,
-            None => PersistMode::DoNot,
-        });
-    within(REPLY, portal.select_sources(session, options))
-        .await
-        .map_err(SourceError::Failed)?
-        .and_then(|request| request.response())
-        .map_err(failed)?;
-    let closed = within(REPLY, session.receive_closed())
-        .await
-        .map_err(SourceError::Failed)?
-        .map_err(failed)?;
-    let streams = within(DIALOG, portal.start(session, None, Default::default()))
-        .await
-        // No contestar es no dar permiso.
-        .map_err(|_| SourceError::Denied)?
-        .and_then(|request| request.response())
-        .map_err(failed)?;
-    let node = streams
-        .streams()
-        .first()
-        .ok_or_else(|| SourceError::Failed("el portal no entregó ninguna pantalla".into()))?
-        .pipe_wire_node_id();
-    // Antes de compartir nada: el anterior ya no sirve.
-    if let Some(remember) = &mut remember
-        && let Some(token) = streams.restore_token()
-    {
-        remember.save(token);
-    }
-    drop(streams);
-    let _ = ready.send(Ok(node));
+struct PortalDesktop {
+    /// La misma siempre: el portal olvida el permiso temporal cuando se cierra.
+    connection: Connection,
+    persist: PersistMode,
+    session: Option<Opened>,
+}
 
-    let mut closed = pin!(closed);
-    loop {
-        let order = poll_fn(|context| {
-            if closed.as_mut().poll_next(context).is_ready() {
-                return Poll::Ready(None);
+struct Opened {
+    portal: Screencast,
+    session: Arc<Session<Screencast>>,
+    closed: Pin<Box<dyn Future<Output = ()>>>,
+    /// La pantalla elegida, para PipeWire.
+    node: Option<u32>,
+}
+
+impl PortalDesktop {
+    async fn start(&mut self) -> Result<&mut Opened, SourceError> {
+        let portal = Screencast::with_connection(self.connection.clone());
+        let portal = reply(portal).await?;
+        let session = Arc::new(reply(portal.create_session(Default::default())).await?);
+        let (listening, mut is_listening) = oneshot::channel();
+        let mut closed: Pin<Box<dyn Future<Output = ()>>> = Box::pin({
+            let session = session.clone();
+            async move {
+                // Si no se puede vigilar, se da por cerrada.
+                if let Ok(signals) = session.receive_closed().await {
+                    let _ = listening.send(());
+                    let mut signals = pin!(signals);
+                    poll_fn(|context| signals.as_mut().poll_next(context)).await;
+                }
             }
-            orders.poll_recv(context).map(Some)
-        })
-        .await;
-        match order {
-            None => {
-                shared.end("se retiró el permiso para compartir la pantalla");
-                return Ok(());
-            }
-            // Se soltó el permiso.
-            Some(None) => return Ok(()),
-            Some(Some(reply)) => {
-                let remote = within(
-                    REPLY,
-                    portal.open_pipe_wire_remote(session, Default::default()),
-                )
-                .await
-                .and_then(|remote| remote.map_err(|error| error.to_string()));
-                let _ = reply.send(remote);
-            }
+        });
+        // Se vigila desde antes de empezar, para no perder el aviso.
+        let is_watched = within(
+            REPLY,
+            poll_fn(|context| {
+                if closed.as_mut().poll(context).is_ready() {
+                    return Poll::Ready(false);
+                }
+                Pin::new(&mut is_listening)
+                    .poll(context)
+                    .map(|watched| watched.is_ok())
+            }),
+        );
+        let is_watched = is_watched.await;
+        // Aunque falle queda guardada, para cerrarla.
+        let opened = self.session.insert(Opened {
+            portal,
+            session,
+            closed,
+            node: None,
+        });
+        match is_watched {
+            Ok(true) => Ok(opened),
+            _ => Err(SourceError::Failed(
+                "el portal cerró la captura al empezar".into(),
+            )),
         }
     }
+}
+
+impl Desktop for PortalDesktop {
+    type Remote = Remote;
+
+    async fn open(&mut self, token: Option<&str>) -> Result<Option<String>, SourceError> {
+        let options = SelectSourcesOptions::default()
+            .set_sources(SourceType::MONITOR)
+            // Aparte de la imagen, para que mover solo el ratón también llegue.
+            .set_cursor_mode(CursorMode::METADATA)
+            .set_multiple(false)
+            .set_restore_token(token)
+            .set_persist_mode(self.persist);
+        let opened = self.start().await?;
+        reply(opened.portal.select_sources(&opened.session, options))
+            .await?
+            .response()
+            .map_err(failed)?;
+        let start = opened
+            .portal
+            .start(&opened.session, None, Default::default());
+        let streams = within(DIALOG, start)
+            .await
+            // No contestar es no dar permiso.
+            .map_err(|_| SourceError::Denied)?
+            .and_then(|request| request.response())
+            .map_err(failed)?;
+        let stream = streams
+            .streams()
+            .first()
+            .ok_or_else(|| SourceError::Failed("el portal no entregó ninguna pantalla".into()))?;
+        opened.node = Some(stream.pipe_wire_node_id());
+        Ok(streams.restore_token().map(str::to_owned))
+    }
+
+    async fn remote(&mut self) -> Result<Remote, String> {
+        let closed = "la captura está cerrada";
+        let opened = self.session.as_ref().ok_or(closed)?;
+        let node = opened.node.ok_or(closed)?;
+        let remote = opened
+            .portal
+            .open_pipe_wire_remote(&opened.session, Default::default());
+        let connection = within(REPLY, remote)
+            .await?
+            .map_err(|error| error.to_string())?;
+        Ok(Remote { connection, node })
+    }
+
+    async fn closed(&mut self) {
+        if let Some(opened) = &mut self.session {
+            opened.closed.as_mut().await;
+            // Ya terminó: no se le puede volver a preguntar.
+            opened.closed = Box::pin(std::future::ready(()));
+        }
+    }
+
+    async fn close(&mut self) {
+        if let Some(opened) = self.session.take() {
+            // Si GNOME ya la cerró, falla y da igual.
+            let _ = within(QUERY, opened.session.close()).await;
+        }
+    }
+}
+
+async fn reply<T>(answer: impl Future<Output = ashpd::Result<T>>) -> Result<T, SourceError> {
+    within(REPLY, answer)
+        .await
+        .map_err(SourceError::Failed)?
+        .map_err(failed)
 }
 
 fn failed(error: ashpd::Error) -> SourceError {

@@ -1,12 +1,13 @@
 use std::{
     any::Any,
+    mem::discriminant,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use sharedesktop_video::{
-    Captured, Compositor, FrameSource, I420Frame, Pointer, SourceError, Timing, color::BgraView,
-    video_size,
+    Access, Captured, Compositor, FrameSource, I420Frame, Pointer, SourceError, Timing,
+    color::BgraView, video_size,
 };
 
 use crate::{
@@ -31,7 +32,7 @@ pub trait Connect {
 
 impl Connect for Portal {
     fn connect(&self, shared: &Arc<Shared>) -> Result<Running, String> {
-        let capture = Capture::start(self.remote()?, self.node, shared.clone())?;
+        let capture = Capture::start(self.remote()?, shared.clone())?;
         Ok(Box::new(capture))
     }
 }
@@ -40,10 +41,12 @@ impl Connect for Portal {
 ///
 /// Solo recibe imágenes con un receptor conectado y la sesión desbloqueada: el resto del
 /// tiempo la captura está cerrada, aunque el permiso siga en vigor. Al volver a abrirla,
-/// GNOME entrega la pantalla completa.
+/// GNOME entrega la pantalla completa. Quien conserva el permiso es `Keeper`.
 pub struct PortalSource {
     // Se sueltan en este orden: primero la captura y luego el permiso.
     capture: Option<Running>,
+    /// De qué captura es la que está en marcha.
+    session: u64,
     connect: Box<dyn Connect>,
     _lock: Option<LockWatch>,
     shared: Arc<Shared>,
@@ -54,8 +57,10 @@ pub struct PortalSource {
     pointer: Option<Pointer>,
     /// La última imagen sin cursor, para borrarlo al moverse.
     screen: Option<Image>,
-    /// Ya se avisó de este bloqueo.
-    told_locked: bool,
+    /// Ya se avisó de que no se puede mostrar.
+    told_hidden: bool,
+    /// Lo último que se contó a la persona.
+    told_access: Access,
 }
 
 impl PortalSource {
@@ -70,8 +75,9 @@ impl PortalSource {
         let screen_size = match shared.take(deadline, (0, 0), true, false, &mut None) {
             News::Resized(size) => size,
             News::Ended(reason) => return Err(SourceError::Ended(reason)),
-            News::Locked(_) => {
-                return Err(SourceError::Failed("la sesión está bloqueada".into()));
+            News::Hidden(_) => {
+                let reason = "el sistema cortó la captura al empezar o la sesión está bloqueada";
+                return Err(SourceError::Failed(reason.into()));
             }
             News::Changed(_) | News::Nothing => {
                 return Err(SourceError::Failed("no llegó ninguna imagen".into()));
@@ -82,6 +88,7 @@ impl PortalSource {
         let size = video_size(screen_size.0 as usize, screen_size.1 as usize)?;
         Ok(Self {
             capture: None,
+            session: shared.session(),
             connect,
             _lock: lock,
             shared,
@@ -90,7 +97,8 @@ impl PortalSource {
             compositor: Compositor::new(size.0, size.1)?,
             pointer: None,
             screen: None,
-            told_locked: false,
+            told_hidden: false,
+            told_access: Access::Open,
         })
     }
 
@@ -149,25 +157,28 @@ impl FrameSource for PortalSource {
 
     fn next(&mut self, _tick: u64, timeout: Duration) -> Result<Captured, SourceError> {
         let mut deadline = Instant::now() + timeout;
-        if self.told_locked {
+        if self.told_hidden {
             match self
                 .shared
                 .take(deadline, self.screen_size, true, true, &mut None)
             {
                 News::Ended(reason) => return Err(SourceError::Ended(reason)),
-                News::Locked(since) => return Ok(Captured::Locked(since)),
-                _ => self.told_locked = false,
+                News::Hidden(since) => return Ok(Captured::Hidden(since)),
+                _ => self.told_hidden = false,
             }
         }
-        if self.capture.is_none() && !self.shared.is_locked() {
+        let session = self.shared.session();
+        if self.session != session {
+            // La que se cortó ya no recibe nada.
+            self.discard();
+            self.session = session;
+        }
+        if self.capture.is_none() && self.shared.is_open() {
             match self.connect.connect(&self.shared) {
                 Ok(capture) => self.capture = Some(capture),
-                Err(reason) => {
-                    return Err(match self.shared.ended() {
-                        Some(reason) => SourceError::Ended(reason),
-                        None => SourceError::Failed(reason),
-                    });
-                }
+                // También ocurre si se bloquea justo ahora. Lo averigua quien conserva el
+                // permiso.
+                Err(reason) => self.shared.cut(session, reason),
             }
             deadline = deadline.max(Instant::now() + RESUME);
         }
@@ -180,10 +191,10 @@ impl FrameSource for PortalSource {
             &mut self.screen,
         ) {
             News::Ended(reason) => Err(SourceError::Ended(reason)),
-            News::Locked(since) => {
+            News::Hidden(since) => {
                 self.discard();
-                self.told_locked = true;
-                Ok(Captured::Locked(since))
+                self.told_hidden = true;
+                Ok(Captured::Hidden(since))
             }
             News::Resized(size) => {
                 self.resize(size)?;
@@ -211,6 +222,13 @@ impl FrameSource for PortalSource {
         self.shared.ended().map(SourceError::Ended)
     }
 
+    fn access_changed(&mut self) -> Option<Access> {
+        let access = self.shared.access()?;
+        let has_changed = discriminant(&access) != discriminant(&self.told_access);
+        self.told_access = access;
+        has_changed.then_some(access)
+    }
+
     fn delivered(&self) -> Option<u64> {
         Some(self.shared.delivered())
     }
@@ -224,6 +242,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::shared::Witness;
 
     const SIZE: (u32, u32) = (64, 64);
     const SOON: Duration = Duration::from_millis(200);
@@ -264,6 +283,8 @@ mod tests {
 
     fn open() -> (PortalSource, Arc<Shared>, Arc<AtomicUsize>) {
         let shared = Arc::new(Shared::default());
+        shared.set_locked(Witness::Lock, Some(false));
+        shared.set_locked(Witness::Shield, Some(false));
         let running = Arc::new(AtomicUsize::new(0));
         let fake = Fake {
             size: SIZE,
@@ -304,11 +325,11 @@ mod tests {
         let other = shared.clone();
         let locking = thread::spawn(move || {
             thread::sleep(Duration::from_millis(30));
-            other.set_locked(true);
+            other.set_locked(Witness::Lock, Some(true));
         });
         let start = Instant::now();
         let captured = source.next(0, Duration::from_secs(5)).unwrap();
-        assert!(matches!(captured, Captured::Locked(_)), "{captured:?}");
+        assert!(matches!(captured, Captured::Hidden(_)), "{captured:?}");
         assert!(start.elapsed() < Duration::from_secs(1));
         locking.join().unwrap();
         assert!(source.image().is_none());
@@ -317,21 +338,76 @@ mod tests {
         // La pantalla de bloqueo no entra, y no se abre otra captura para verla.
         shared.put_image(gray(200, SIZE));
         let captured = source.next(0, SOON).unwrap();
-        assert!(matches!(captured, Captured::Locked(_)), "{captured:?}");
+        assert!(matches!(captured, Captured::Hidden(_)), "{captured:?}");
         assert_eq!(running.load(Ordering::SeqCst), 0);
         assert!(source.image().is_none());
 
-        shared.set_locked(false);
+        shared.set_locked(Witness::Lock, Some(false));
         assert!(is_new(source.next(0, SOON)));
         assert!(source.image().is_some());
     }
 
     #[test]
+    fn un_corte_oculta_al_momento_y_despues_se_reanuda() {
+        let (mut source, shared, running) = open();
+        assert!(is_new(source.next(0, Duration::ZERO)));
+        shared.cut(0, "cortada");
+        // Antes de saber por qué: nada que mostrar, y nada que contar todavía.
+        let captured = source.next(0, Duration::ZERO).unwrap();
+        assert!(matches!(captured, Captured::Hidden(_)), "{captured:?}");
+        assert!(source.image().is_none() && source.ended().is_none());
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+        assert_eq!(source.access_changed(), None);
+
+        shared.set_locked(Witness::Lock, Some(true));
+        let access = source.access_changed();
+        assert!(
+            matches!(access, Some(Access::Locked { lag: Some(_) })),
+            "{access:?}"
+        );
+        assert_eq!(source.access_changed(), None);
+        // Desbloqueada pero sin captura todavía.
+        shared.set_locked(Witness::Lock, Some(false));
+        let captured = source.next(0, Duration::ZERO).unwrap();
+        assert!(matches!(captured, Captured::Hidden(_)), "{captured:?}");
+        assert_eq!(source.access_changed(), None);
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+
+        shared.reopened();
+        assert!(is_new(source.next(0, SOON)));
+        assert_eq!(source.access_changed(), Some(Access::Open));
+    }
+
+    #[test]
+    fn si_todo_ocurre_entre_dos_consultas_no_usa_la_captura_vieja() {
+        let (mut source, shared, running) = open();
+        assert!(is_new(source.next(0, Duration::ZERO)));
+        shared.cut(0, "cortada");
+        shared.reopened();
+        shared.cut(0, "atrasada");
+        assert!(is_new(source.next(0, SOON)));
+        assert_eq!(running.load(Ordering::SeqCst), 1);
+        assert_eq!(source.session, 1);
+    }
+
+    #[test]
+    fn mientras_no_se_sepa_si_esta_bloqueada_no_muestra_nada() {
+        let (mut source, shared, _) = open();
+        assert!(is_new(source.next(0, Duration::ZERO)));
+        shared.set_locked(Witness::Shield, None);
+        let captured = source.next(0, Duration::ZERO).unwrap();
+        assert!(matches!(captured, Captured::Hidden(_)), "{captured:?}");
+        // No saberlo no cuenta como bloqueo.
+        shared.cut(0, "cortada");
+        assert_eq!(source.access_changed(), None);
+    }
+
+    #[test]
     fn conectarse_con_la_sesion_bloqueada_no_abre_la_captura() {
         let (mut source, shared, running) = open();
-        shared.set_locked(true);
+        shared.set_locked(Witness::Lock, Some(true));
         let captured = source.next(0, Duration::ZERO).unwrap();
-        assert!(matches!(captured, Captured::Locked(_)), "{captured:?}");
+        assert!(matches!(captured, Captured::Hidden(_)), "{captured:?}");
         assert_eq!(running.load(Ordering::SeqCst), 0);
     }
 

@@ -47,8 +47,8 @@ pub trait FrameSource {
     /// Si se acumularon varias, usa la más nueva. `tick` es el turno del host;
     /// solo lo necesitan las fuentes que generan su propio movimiento.
     ///
-    /// Después de `Captured::Unavailable` o `Captured::Locked`, lo primero que llega al recuperar el
-    /// acceso es `Captured::New` o `Captured::SizeChanged`. Puede haber antes
+    /// Después de `Captured::Unavailable` o `Captured::Hidden`, lo primero que llega al
+    /// recuperar el acceso es `Captured::New` o `Captured::SizeChanged`. Puede haber antes
     /// algún `Captured::Unchanged`, que no significa que la imagen siga al día.
     fn next(&mut self, tick: u64, timeout: Duration) -> Result<Captured, SourceError>;
 
@@ -60,6 +60,12 @@ pub trait FrameSource {
 
     /// Si el sistema terminó la captura, por qué. Se consulta mientras no hay receptor.
     fn ended(&mut self) -> Option<SourceError> {
+        None
+    }
+
+    /// Lo que cambió en el acceso a la pantalla desde la última consulta, para contárselo a
+    /// la persona. Se consulta también sin receptor.
+    fn access_changed(&mut self) -> Option<Access> {
         None
     }
 
@@ -83,11 +89,24 @@ pub enum Captured {
     /// Sin acceso por ahora, por ejemplo con la sesión bloqueada. Se puede
     /// seguir llamando a `next` hasta que vuelva.
     Unavailable,
-    /// El sistema avisó en ese momento de que la sesión está bloqueada. Hay que dejar de
-    /// mostrar la pantalla ya, sin esperar como con `Unavailable`.
-    Locked(Instant),
+    /// La sesión se bloqueó o el sistema cortó la captura en ese momento. Hay que dejar de
+    /// mostrar la pantalla ya, sin esperar como con `Unavailable`. Puede volver.
+    Hidden(Instant),
     /// `size` ya da el tamaño nuevo y la fuente sigue abierta.
     SizeChanged,
+}
+
+/// Si se puede mostrar la pantalla elegida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Open,
+    /// La sesión está bloqueada. Vuelve sola al desbloquear.
+    Locked {
+        /// Lo que tardó en saberse, si antes se cortó la captura.
+        lag: Option<Duration>,
+    },
+    /// Después de un bloqueo, el sistema pregunta otra vez qué pantalla compartir.
+    Asking,
 }
 
 #[derive(Debug, Clone, Copy)]
