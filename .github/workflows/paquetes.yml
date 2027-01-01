@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [windows-2025, ubuntu-22.04]
+        os: [windows-2025, ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,8 +166,8 @@ jobs:
   ubuntu:
     name: Ubuntu
     needs: [version, licencias]
-    # La más antigua que tiene libwebkit2gtk-4.1.
-    runs-on: ubuntu-22.04
+    # La más antigua que se admite: la 22.04 trae un PipeWire que no sirve para compilar.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -200,7 +200,7 @@ jobs:
         run: |
           objeto=$(find target/release/build -name satd_sad.o | head -n 1)
           [ -n "$objeto" ] || { echo "OpenH264 se compiló sin NASM" >&2; exit 1; }
-          for ubuntu in 22.04 24.04 26.04; do
+          for ubuntu in 24.04 26.04; do
             echo "::group::Ubuntu $ubuntu"
             docker run --rm --shm-size=1g -v "$PWD:/repo:ro" -w /repo "ubuntu:$ubuntu" \
               bash empaquetado/linux/probar.sh deb /repo/salida/anterior.deb \
@@ -208,6 +208,10 @@ jobs:
               /repo/target/release/examples/probar_paquete "/repo/$objeto"
             echo "::endgroup::"
           done
+      - name: Ubuntu 22.04 lo rechaza en vez de instalarlo y fallar
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" ubuntu:22.04 \
+            bash /repo/empaquetado/linux/rechazar.sh "/repo/salida/ShareDesktop-$VERSION-ubuntu-amd64.deb"
       - name: Cifrar
         id: cifrar
         env:

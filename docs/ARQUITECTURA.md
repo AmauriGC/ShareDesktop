@@ -122,6 +122,7 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 ### 9. Instaladores: se crean y se prueban en GitHub
 
 - Windows usa Inno Setup y va en `%LOCALAPPDATA%\Programs\ShareDesktop`. El empaquetador de Tauri instalaría en `%LOCALAPPDATA%\ShareDesktop`, donde están las claves. Ubuntu usa `dpkg-deb` y Arch, un `PKGBUILD`.
+- El mínimo es Ubuntu 24.04: la biblioteca `pipewire` no compila con la versión que trae la 22.04. El `.deb` se compila en 24.04 y declara las bibliotecas de esa versión, así que `apt` lo rechaza en 22.04.
 - En Windows la biblioteca de C++ de Microsoft va dentro de los programas (`.cargo/config.toml`): no todos los equipos tienen `vcruntime140.dll`.
 - Cada paquete se instala, se usa, se actualiza y se desinstala antes de llegar al borrador. NASM se comprueba buscando su código dentro de los programas instalados.
 - Los paquetes pasan cifrados de un trabajo a otro, porque los artefactos de un repositorio público los puede bajar cualquiera con cuenta. Solo el trabajo que crea el borrador puede escribir.

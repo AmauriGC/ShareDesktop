@@ -1,4 +1,4 @@
-//! Comprueba que PipeWire compila y se enlaza, también con la versión de Ubuntu 22.04.
+//! Comprueba que PipeWire compila y se enlaza, también con la versión de Ubuntu 24.04.
 #![cfg(target_os = "linux")]
 
 use pipewire::main_loop::MainLoopRc;

@@ -27,14 +27,14 @@ Al crear una etiqueta `vX.Y.Z`, GitHub Actions compila, prueba, empaqueta y deja
 | Archivo | Para |
 |---|---|
 | `ShareDesktop-X.Y.Z-windows-x64-setup.exe` | Windows 10 y 11 |
-| `ShareDesktop-X.Y.Z-ubuntu-amd64.deb` | Ubuntu |
+| `ShareDesktop-X.Y.Z-ubuntu-amd64.deb` | Ubuntu 24.04 o posterior |
 | `ShareDesktop-X.Y.Z-arch-x86_64.pkg.tar.zst` y su `PKGBUILD` | Arch |
 | `ShareDesktop-X.Y.Z.apk` | Android 13 y 16, un solo archivo para ambos |
 | `SHA256SUMS` | Comprobar las descargas |
 
 - Las versiones con guion (`v0.1.0-alpha.1`) se marcan como preliminares.
 - Un fallo en cualquier sistema impide publicar la versión.
-- El `.deb` se compila en la versión de Ubuntu más antigua que se quiera admitir.
+- El `.deb` se compila en la versión de Ubuntu más antigua que se admite, la 24.04, y se prueba en 24.04 y 26.04.
 - Un paquete sin probar en un equipo real se anuncia como experimental.
 
 ## Orden de trabajo

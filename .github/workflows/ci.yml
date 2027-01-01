@@ -37,10 +37,10 @@ jobs:
       - name: Pruebas
         run: cargo test --locked
 
-  # El paquete .deb se crea en Ubuntu 22.04, que trae PipeWire 0.3.48.
+  # El paquete .deb se crea en Ubuntu 24.04, que trae un PipeWire más antiguo que `ubuntu-latest`.
   ubuntu-antiguo:
-    name: PipeWire en Ubuntu 22.04
-    runs-on: ubuntu-22.04
+    name: PipeWire en Ubuntu 24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

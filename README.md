@@ -30,7 +30,7 @@ Los archivos están en [Releases](https://github.com/AmauriGC/ShareDesktop/relea
 
 La primera vez que compartas en tu red, Windows preguntará por el cortafuegos. Permite el acceso en redes **privadas**.
 
-### Ubuntu 22.04 o posterior
+### Ubuntu 24.04 o posterior
 
 Descarga `ShareDesktop-…-ubuntu-amd64.deb` y, en la carpeta donde quedó:
 

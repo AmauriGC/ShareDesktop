@@ -140,3 +140,11 @@ La columna de 24.04 y las versiones 0.8 y 0.9 se comprobaron con `cargo check` e
 | 3 | Usar solo `pipewire-sys` y `libspa-sys` | Un solo paquete | Mucho más `unsafe` propio, y falta comprobar que alcance |
 
 Propongo la **1**: el soporte normal de 22.04 termina en abril de 2027 y la laptop usa 26.04. El trabajo de CI pasaría a 24.04.
+
+### Decisión
+
+El usuario eligió la **1**: el mínimo pasa a ser **Ubuntu 24.04**.
+
+- **Motivo**: `pipewire` no compila con la versión que trae la 22.04, a la que le quedan cuatro meses de soporte normal, y los equipos del proyecto no la usan. Mantenerla pedía otro paquete o más `unsafe`.
+- El `.deb` se compila en 24.04 y se prueba en 24.04 y 26.04.
+- Sus dependencias salen de las bibliotecas enlazadas (`dpkg-shlibdeps`). En 24.04 incluyen `libgtk-3-0t64`, que no existe en 22.04: ahí `apt` se niega a instalarlo. El flujo Paquetes lo comprueba con `rechazar.sh`.
