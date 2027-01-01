@@ -28,11 +28,32 @@ jobs:
         run: rustup toolchain install
       - name: Formato
         run: cargo fmt --check
-      # La ventana de la aplicación usa WebKitGTK en Linux.
-      - name: Instalar WebKitGTK
+      # La ventana de la aplicación usa WebKitGTK en Linux, y la captura, PipeWire.
+      - name: Instalar WebKitGTK y PipeWire
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libpipewire-0.3-dev libclang-dev pkg-config
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Pruebas
         run: cargo test --locked
+
+  # El paquete .deb se crea en Ubuntu 22.04, que trae PipeWire 0.3.48.
+  ubuntu-antiguo:
+    name: PipeWire en Ubuntu 22.04
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Instalar Rust
+        run: rustup toolchain install
+      - name: Instalar PipeWire
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libclang-dev pkg-config
+          pkg-config --modversion libpipewire-0.3
+      - name: Clippy
+        run: cargo clippy --locked -p sharedesktop-platform-linux --all-targets -- -D warnings
+      - name: Pruebas
+        run: cargo test --locked -p sharedesktop-platform-linux

@@ -57,9 +57,9 @@ jobs:
           persist-credentials: false
       - name: Instalar Rust
         run: rustup toolchain install
-      - name: Instalar WebKitGTK
+      - name: Instalar WebKitGTK y PipeWire
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libpipewire-0.3-dev libclang-dev pkg-config
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
