@@ -184,7 +184,7 @@ jobs:
       - name: Compilar
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev nasm
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libpipewire-0.3-dev libclang-dev pkg-config nasm
           rustup toolchain install
           cargo build --release --locked -p sharedesktop -p sharedesktop-host -p sharedesktop-receiver
           cargo build --release --locked -p sharedesktop-host --example probar_paquete
