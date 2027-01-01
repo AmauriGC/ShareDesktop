@@ -36,7 +36,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"
 ```
 
-La aplicación con ventana necesita además `libwebkit2gtk-4.1-dev`.
+El host necesita además `libpipewire-0.3-dev`, `libclang-dev` y `pkg-config`, y la aplicación con ventana, `libwebkit2gtk-4.1-dev`. Solo sirve Ubuntu 24.04 o posterior.
 
 La versión de Rust la indica `rust-toolchain.toml` y se descarga sola. Para compilar solo el receptor:
 
@@ -69,6 +69,8 @@ Con la aplicación, se hace desde Inicio. Por terminal, con los dos en la misma 
 sharedesktop-host --red --emparejar --pantalla 1
 ```
 
+En Ubuntu es `--pantalla elegir`: la pantalla se marca en el diálogo del sistema. Con `--recordar-permiso` no vuelve a preguntar.
+
 Muestra un código y el comando exacto para el receptor, que será como este:
 
 ```
@@ -76,7 +78,7 @@ sharedesktop-receiver --conectar DIRECCIÓN:7420 --emparejar
 sharedesktop-receiver --conectar DIRECCIÓN:7420
 ```
 
-Al terminar la sesión, el host resume el retraso y separa lo omitido **por codificar** (capturar, convertir y codificar) de lo omitido **por la red**. `--codificador auto|gpu|cpu` elige con qué se codifica, `--en-vuelo N` cambia cuántos cuadros sin confirmar se admiten y `--diagnostico` muestra los mensajes internos del códec. Para comparar límites con redes simuladas, sin salir de este equipo:
+Al terminar la sesión, el host resume el retraso y separa lo omitido **por codificar** (capturar, convertir y codificar) de lo omitido **por la red**. En Ubuntu dice también cuántas imágenes entregó el sistema: si son tantas como los cuadros enviados y menos de las pedidas, limita GNOME y no el códec. La etapa `(previo)` es lo que tarda GNOME en entregar cada una. `--codificador auto|gpu|cpu` elige con qué se codifica, `--en-vuelo N` cambia cuántos cuadros sin confirmar se admiten y `--diagnostico` muestra los mensajes internos del códec. Para comparar límites con redes simuladas, sin salir de este equipo:
 
 ```
 cargo run --release -p sharedesktop-host --example red_simulada

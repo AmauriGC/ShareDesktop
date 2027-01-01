@@ -25,7 +25,7 @@ Solo el host necesita un controlador de pantalla. El receptor es una aplicación
 | Equipo | Papel | Datos conocidos |
 |---|---|---|
 | Laptop Windows 11 | Host principal y desarrollo | Intel(R) Graphics integrada, controlador 32.0.101.8132 |
-| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host desde la tarea 009 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
+| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host desde la tarea 007 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
 | Equipo con Arch | Receptor y desarrollo; host desde la tarea 010 | Wayfire y GPU, por confirmar |
 | Teléfono 1 | Receptor | Android 13 |
 | Teléfono 2 | Receptor | Android 16 |
@@ -99,10 +99,17 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 
 ### 6. Captura: un trait para todos los sistemas
 
-`ScreenCapture` enumera y abre pantallas, y `FrameSource` entrega imágenes I420 con el puntero dibujado. Viven en `video`, sin tipos de ningún sistema, y sirven tanto para pedir imágenes (Windows) como para recibirlas (PipeWire).
+`ScreenCapture` dice qué se puede compartir, enumera las pantallas y abre una, y `FrameSource` entrega imágenes I420 con el puntero dibujado. Viven en `video`, sin tipos de ningún sistema, y sirven tanto para pedir imágenes (Windows) como para recibirlas (PipeWire).
 
 - Windows: [DXGI Desktop Duplication](https://learn.microsoft.com/windows/win32/direct3ddxgi/desktop-dup-api), sin borde ni avisos. Se descartó Windows.Graphics.Capture porque dibuja un borde amarillo y quitarlo exige permiso del usuario.
 - Tras 1 segundo sin acceso, por ejemplo con la sesión bloqueada, se envía negro y se olvida la última imagen.
+- Ubuntu: portal ScreenCast y PipeWire, solo con GNOME.
+  - La pantalla la elige la persona en el diálogo del sistema, al empezar. El permiso se puede recordar, apagado al inicio: se guarda en la carpeta de las claves, con sus permisos, y es de un solo uso.
+  - **La captura solo está abierta con un receptor y la sesión desbloqueada.** El resto del tiempo se cierra, aunque el permiso siga. Al abrirla otra vez, GNOME entrega la pantalla completa.
+  - El bloqueo lo avisa `org.gnome.ScreenSaver`, no la falta de imágenes: la captura seguiría con la pantalla de bloqueo. Se envía negro en ese momento, sin esperar el segundo de Windows. Si no se puede saber si está bloqueada, no se comparte.
+  - El cursor llega aparte y lo dibuja el host. GNOME manda su dibujo una sola vez, así que se conserva al reabrir.
+  - Solo memoria compartida, sin DMA-BUF. Al copiar llegan de 40 a 44 imágenes por segundo de 60: se acepta por ahora ([tarea 007](tareas/007-plan.md)).
+  - El fin del permiso se nota por dos vías: el portal cierra la sesión o el nodo de PipeWire desaparece.
 
 ### 7. La aplicación maneja al host y al receptor como programas aparte
 
@@ -140,7 +147,7 @@ crates/
   control/           eventos y órdenes entre la aplicación y los programas
   video/             traits de captura, códec e imagen común
   platform-windows/  monitor virtual y captura
-  platform-linux/    portal, Hyprland, EVDI
+  platform-linux/    portal de GNOME y PipeWire; después, Hyprland y EVDI
 apps/
   desktop/           aplicación con ventana, que maneja a los otros dos
   host/              programa del equipo principal

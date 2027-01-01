@@ -180,4 +180,47 @@ Al arrastrar llegaron unos 50 búferes por segundo, pero solo 17 con imagen. En 
 - Al copiar hay otra causa posible, aun sin ratón: el mínimo entre búferes es casi igual al intervalo de la pantalla, así que un cuadro que llega un poco antes se salta. Con memoria compartida la hora se toma al copiar, que varía más que con DMA-BUF.
 - Los 17 por segundo también pueden deberse a que la ventana no cambiara en cada turno: el paso incluía ir a buscarla.
 
-Esto sale del código. `ver_portal -- fluidez` lo mide: una animación que se mueve sola, con el ratón quieto y en movimiento, con 60/1, 120/1 y sin límite. **Falta que el usuario la ejecute.**
+Esto sale del código. `ver_portal -- fluidez` lo mide: una animación que se mueve sola, con el ratón quieto y en movimiento, con 60/1, 120/1 y sin límite.
+
+### COMPARACIÓN
+
+Ejecutada por el usuario en la laptop. **Aquí solo están las cifras que llegaron con la decisión**: la tabla completa no venía en el mensaje y falta copiarla.
+
+| Forma | Límite pedido | Acordado | Imágenes por segundo |
+|---|---|---|---|
+| Pantalla nueva | Sin límite | 60/1 | 54 y 56 |
+| Copiar | Los tres | | 40 a 44, también con el ratón quieto |
+
+Decisión del planificador:
+
+- **Pantalla nueva**: recibe casi todo lo que GNOME dibuja. Se usa «sin límite». Es una sola medición, no un resultado definitivo.
+- **Copiar**: 40 a 44 de 60 se acepta por ahora. Que la causa sea leer la imagen de la GPU con `MemFd` es una sospecha, no un hecho. Con el ratón quieto también ocurre, así que los avisos de cursor no lo explican solos.
+- **DMA-BUF pasa a la parte C**, junto con VA-API, para valorar los dos a la vez y no bajar la imagen a memoria. Ninguno se hace en la A.
+- El host separa la captura de la codificación, para saber cuál limita.
+
+## Parte A: comprobaciones contra un GNOME aislado
+
+El diálogo solo lo puede responder el usuario. Todo lo demás se probó en la laptop con un GNOME 50.1 **sin pantalla**, con sus propios buses, carpetas y PipeWire, sin tocar la sesión real. La pantalla virtual se le pidió directamente a ese Mutter; el producto no usa esa interfaz.
+
+| Qué | Resultado |
+|---|---|
+| Abrir, soltar y reanudar la captura | La primera imagen llega de 11 a 58 ms después. También tras 20 s sin receptor |
+| Cursor | Dibujado en su sitio, también tras reanudar sin que GNOME repita su dibujo |
+| Aviso de bloqueo | La imagen se olvida unos 2 ms después. Con un servicio de bloqueo **simulado**: ese GNOME no tiene el suyo |
+| Sin servicio de bloqueo | Se niega a compartir |
+| El ayudante que avisa se reinicia | Negro, se vuelve a preguntar y sigue |
+| GNOME deja de compartir | Se nota con la captura abierta y cerrada |
+
+Ritmo a 1920x1080 con el ratón en marcha, en la versión optimizada: 40 imágenes y 40 avisos de cursor por segundo. Mediana de cada una:
+
+| Entrega de GNOME | Copiar | Convertir |
+|---|---|---|
+| 9 ms | 1,1 ms | 2,5 ms |
+
+El ritmo se parece al que midió el usuario y en esa prueba no hay códec ni red. **No se cumplen los 60 Hz.**
+
+Fallos que salieron ahí y se corrigieron:
+
+- Cuando GNOME corta, el flujo de PipeWire solo se queda quieto. Ahora se vigila que su nodo desaparezca.
+- Quien avisa del bloqueo es un proceso ayudante: que se reiniciara habría terminado la sesión.
+- El reloj del flujo de PipeWire no avanza con Mutter, y la espera salía vacía. Se lee el reloj monótono.
