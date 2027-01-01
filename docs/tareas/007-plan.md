@@ -148,3 +148,36 @@ El usuario eligió la **1**: el mínimo pasa a ser **Ubuntu 24.04**.
 - **Motivo**: `pipewire` no compila con la versión que trae la 22.04, a la que le quedan cuatro meses de soporte normal, y los equipos del proyecto no la usan. Mantenerla pedía otro paquete o más `unsafe`.
 - El `.deb` se compila en 24.04 y se prueba en 24.04 y 26.04.
 - Sus dependencias salen de las bibliotecas enlazadas (`dpkg-shlibdeps`). En 24.04 incluyen `libgtk-3-0t64`, que no existe en 22.04: ahí `apt` se niega a instalarlo. El flujo Paquetes lo comprueba con `rechazar.sh`.
+- **Comprobado** en [Paquetes](https://github.com/AmauriGC/ShareDesktop/actions/runs/53071826166): funciona en 24.04 y 26.04, y 22.04 lo rechaza por `libc6 (>= 2.39)`, `libglib2.0-0t64` y `libgtk-3-0t64`.
+
+## Resultado de `ver_portal`
+
+Ejecutada por el usuario en la laptop: Ubuntu 26.04, GNOME 50.1, pantalla de 1920x1080 a 60 Hz.
+
+**El modo 4 queda confirmado en las dos formas**: al mover solo el ratón llegan sus posiciones. Pantalla nueva, segunda ejecución:
+
+| Paso | Imágenes | Solo cursor | Posiciones |
+|---|---|---|---|
+| Preparar (12 s) | 78 | 115 | 29 |
+| Quieto (6 s) | 29 | 19 | 1 |
+| Solo ratón (8 s) | 37 | 205 | 184 |
+| Ventana (15 s) | 261 | 490 | 485 |
+
+Ningún búfer inválido, 1600x900 respetado y memoria `MemFd`.
+
+### Fluidez: ¿los avisos de cursor quitan turnos a las imágenes?
+
+Al arrastrar llegaron unos 50 búferes por segundo, pero solo 17 con imagen. En el código de Mutter 50.1 las dos formas son distintas:
+
+| | Copiar | Pantalla nueva |
+|---|---|---|
+| Qué hace `maxFramerate` | Descarta lo que llega antes de 1/máximo desde el **último búfer, también si era solo cursor** (`maybe_record_frame_with_timestamp`) | No descarta nada: es la **frecuencia de la pantalla** que se crea (`create_mode_info`) |
+| ¿El cursor quita turnos? | **Sí, puede.** Lo atenúa que no se envía un aviso si ya hay un dibujo pendiente | No directamente: cada turno lleva imagen si algo cambió, y solo cursor si no |
+| Pedir un máximo mayor | No pasa de la frecuencia de la pantalla: GNOME ofrece de 1 a 60 | Crea una pantalla más rápida |
+| No pedir ninguno | Igual: queda la frecuencia de la pantalla | Queda el valor de GNOME, 60 |
+
+- En una pantalla nueva no se pide 0/1: se crearía con 0 Hz.
+- Al copiar hay otra causa posible, aun sin ratón: el mínimo entre búferes es casi igual al intervalo de la pantalla, así que un cuadro que llega un poco antes se salta. Con memoria compartida la hora se toma al copiar, que varía más que con DMA-BUF.
+- Los 17 por segundo también pueden deberse a que la ventana no cambiara en cada turno: el paso incluía ir a buscarla.
+
+Esto sale del código. `ver_portal -- fluidez` lo mide: una animación que se mueve sola, con el ratón quieto y en movimiento, con 60/1, 120/1 y sin límite. **Falta que el usuario la ejecute.**
