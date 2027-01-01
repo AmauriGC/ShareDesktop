@@ -1,6 +1,6 @@
 # 007 - Compartir desde Ubuntu
 
-- Estado: pendiente
+- Estado: bloqueada
 - Rama: `feat/host-ubuntu`
 - Depende de: 006
 

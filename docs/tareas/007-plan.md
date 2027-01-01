@@ -118,3 +118,25 @@ Una rama y un PR por parte: `feat/host-ubuntu` para la A y `feat/pantalla-ubuntu
 | 2 | Para compilar ahí hay que instalar `libpipewire-0.3-dev`, `libclang-dev` y `pkg-config`, además de lo que pide `CONTRIBUTING.md` | Lo decide y lo instala el usuario |
 | 3 | ¿Está bien que la pantalla nueva siga ahí si el receptor se desconecta? | Sí, hasta detener |
 | 4 | ¿Cursor siempre aparte (modo 4)? | Sí. Si el portal no lo ofrece, incluido (modo 2) solo al copiar |
+
+## Ronda 2
+
+**`pipewire` no compila en Ubuntu 22.04.** Comprobado en GitHub con el trabajo «PipeWire en Ubuntu 22.04» ([ejecución](https://github.com/AmauriGC/ShareDesktop/actions/runs/53068436566)). Falla `libspa`, que usa campos y funciones que la 0.3.48 no tiene. Según la condición 5, el trabajo se detiene aquí: `ver_portal` no se ha ejecutado.
+
+| `pipewire` | Ubuntu 22.04 (0.3.48) | Ubuntu 24.04 (1.0.5) | Ubuntu 26.04 (1.6.2) |
+|---|---|---|---|
+| 0.10.1 | No compila | Compila | Compila, se enlaza y crea un bucle |
+| 0.9.2 | No compila | Sin probar | Sin probar |
+| 0.8.0 | No compila | Sin probar | Sin probar |
+
+La columna de 24.04 y las versiones 0.8 y 0.9 se comprobaron con `cargo check` en la laptop, usando las cabeceras de esos paquetes sin instalarlas. Falta confirmarlas en GitHub.
+
+### Opciones
+
+| | Opción | A favor | En contra |
+|---|---|---|---|
+| 1 | Crear el `.deb` en Ubuntu 24.04 | Sin código extra | El paquete deja de servir en 22.04, también para recibir |
+| 2 | Dos `.deb`: el de 22.04 solo recibe | 22.04 sigue como receptor | Dos paquetes que crear, probar y explicar |
+| 3 | Usar solo `pipewire-sys` y `libspa-sys` | Un solo paquete | Mucho más `unsafe` propio, y falta comprobar que alcance |
+
+Propongo la **1**: el soporte normal de 22.04 termina en abril de 2027 y la laptop usa 26.04. El trabajo de CI pasaría a 24.04.
