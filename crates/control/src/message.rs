@@ -79,6 +79,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         motivo: Option<String>,
     },
+    /// Cambió si el host puede mostrar su pantalla.
+    #[serde(rename = "acceso")]
+    Access { estado: Access },
     /// Terminó una sesión. El host sigue esperando al siguiente.
     #[serde(rename = "desconectado")]
     Disconnected { motivo: String },
@@ -104,6 +107,21 @@ pub enum Event {
     Unknown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Access {
+    #[serde(rename = "abierto")]
+    Open,
+    /// La sesión está bloqueada: se envía negro.
+    #[serde(rename = "bloqueada")]
+    Locked,
+    /// Después de un bloqueo, el sistema pregunta otra vez qué pantalla compartir.
+    #[serde(rename = "preguntando")]
+    Asking,
+    /// De una versión más nueva.
+    #[serde(other, rename = "desconocido")]
+    Unknown,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotApplied {
     pub opcion: String,
@@ -114,6 +132,10 @@ pub struct NotApplied {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Status {
     pub cuadros_por_segundo: f64,
+    /// En el host, imágenes que entregó el sistema, si se sabe. Con menos que las pedidas
+    /// limita la captura, no el códec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entregados_por_segundo: Option<f64>,
     pub mbps: f64,
     /// En el host, desde que captura hasta que el receptor confirma. En el receptor,
     /// solo su parte. Falta si no se mostró nada.
@@ -233,6 +255,9 @@ mod tests {
     fn lo_nuevo_se_ignora_y_lo_absurdo_se_rechaza() {
         let newer = "{\"v\":1,\"evento\":\"holograma\",\"x\":1}";
         assert_eq!(decode::<Event>(newer), Ok(Event::Unknown));
+        let newer = "{\"v\":1,\"evento\":\"acceso\",\"estado\":\"a_medias\"}";
+        let estado = Access::Unknown;
+        assert_eq!(decode::<Event>(newer), Ok(Event::Access { estado }));
         let extra = "{\"v\":1,\"orden\":\"parar\",\"ya\":true}";
         assert_eq!(decode::<Command>(extra), Ok(Command::Stop));
         for bad in [

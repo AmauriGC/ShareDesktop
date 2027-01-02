@@ -17,6 +17,8 @@ pub struct Settings {
     pub image: ImageSettings,
     /// Comprime con la GPU si funciona. Apagada, siempre con el procesador.
     pub gpu: bool,
+    /// No volver a preguntar qué pantalla se comparte, donde lo pregunta el sistema.
+    pub remember_permission: bool,
     /// El video ocupa toda la pantalla al conectar.
     pub fullscreen: bool,
     pub theme: Theme,
@@ -31,6 +33,7 @@ impl Default for Settings {
         Self {
             image: ImageSettings::default(),
             gpu: true,
+            remember_permission: false,
             fullscreen: false,
             theme: Theme::default(),
             features: BTreeMap::new(),
@@ -58,6 +61,10 @@ impl Settings {
         let mut section = from.section("imagen");
         let gpu = section.flag("gpu").unwrap_or(true);
         let image = ImageSettings::default().with(&ImageOverrides::read(section));
+        let remember_permission = from
+            .section("compartir")
+            .flag("recordar_permiso")
+            .unwrap_or(false);
         let fullscreen = from
             .section("ventana")
             .flag("pantalla_completa")
@@ -84,6 +91,7 @@ impl Settings {
         Self {
             image,
             gpu,
+            remember_permission,
             fullscreen,
             theme,
             features,
@@ -97,6 +105,9 @@ impl Settings {
         update(table, "imagen", |table| {
             ImageOverrides::from(self.image).write(table);
             put(table, "gpu", Some(self.gpu));
+        });
+        update(table, "compartir", |table| {
+            put(table, "recordar_permiso", Some(self.remember_permission));
         });
         update(table, "ventana", |table| {
             put(table, "pantalla_completa", Some(self.fullscreen));

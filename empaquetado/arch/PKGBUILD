@@ -11,9 +11,10 @@ arch=('x86_64')
 url='https://github.com/AmauriGC/ShareDesktop'
 license=('MIT')
 # Desde libx11, son las que la ventana de video carga al abrirse.
-depends=('glibc' 'libgcc' 'libstdc++' 'gtk3' 'webkit2gtk-4.1'
+depends=('glibc' 'libgcc' 'libstdc++' 'gtk3' 'webkit2gtk-4.1' 'libpipewire'
          'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
-makedepends=('cargo' 'git' 'nasm')
+optdepends=('xdg-desktop-portal-gnome: compartir la pantalla, solo con GNOME')
+makedepends=('cargo' 'git' 'nasm' 'clang' 'pkgconf')
 # OpenH264 es C++ enlazado dentro de Rust, y con LTO no se entienden.
 options=('!lto' '!debug')
 source=("$pkgname::@ORIGEN@"

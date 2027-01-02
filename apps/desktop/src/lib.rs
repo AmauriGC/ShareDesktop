@@ -7,6 +7,6 @@ mod photo;
 mod single;
 mod view;
 
-pub use app::{App, Places, Request, Screen};
+pub use app::{App, Offer, Places, Request, Screen};
 pub use installed::licenses;
 pub use single::{Reservation, reserve};

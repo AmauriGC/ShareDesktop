@@ -11,7 +11,7 @@ mod reporter;
 
 pub use controls::Controls;
 pub use message::{
-    Command, Event, NotApplied, PairingCode, QualityChange, Role, StageTime, Status,
+    Access, Command, Event, NotApplied, PairingCode, QualityChange, Role, StageTime, Status,
 };
 pub use program::{Ended, Launch, Program};
 pub use reporter::Reporter;

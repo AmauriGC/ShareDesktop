@@ -76,6 +76,14 @@ pub fn run_session(
         hz: mode.refresh_mhz / 1000,
     });
 
+    // Windows oculta esta ventana de la captura. En Linux no se puede.
+    if same_computer && !is_test_image && cfg!(target_os = "linux") {
+        options.reporter.say(
+            "Este equipo está viendo su propia pantalla: si la ventana está en ella, se verá \
+             repetida dentro de sí misma",
+        );
+    }
+
     let size = (mode.width.into(), mode.height.into());
     let confirmations = Confirmations::default();
     let session = Session {

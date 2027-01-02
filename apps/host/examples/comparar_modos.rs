@@ -14,7 +14,7 @@ use std::{
 
 use sharedesktop_host::screen_capture;
 use sharedesktop_video::{
-    Captured, Content, Decoder, Encoder, I420Frame, OpenH264Decoder, OpenH264Encoder,
+    Captured, Content, Decoder, Encoder, I420Frame, OpenH264Decoder, OpenH264Encoder, Wanted,
 };
 
 const FRAMES: usize = 180;
@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         steps.push(1);
     }
 
-    let mut source = screen_capture()?.open(screen)?;
+    let mut source = screen_capture(None)?.open(screen.map_or(Wanted::Chosen, Wanted::Screen))?;
     let size = source.size();
     let mut images = Vec::new();
     let start = Instant::now();

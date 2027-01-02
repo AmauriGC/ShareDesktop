@@ -20,11 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sharedesktop_control::{Controls, Event, Reporter};
+use sharedesktop_control::{self as control, Controls, Event, Reporter};
 use sharedesktop_protocol::{DisplayMode, Message};
 use sharedesktop_security::{Permission, Store};
 use sharedesktop_transport::{Accepted, Connection, Notice, TransportError, send_welcome};
-use sharedesktop_video::{Captured, Content, FrameSource, SourceError};
+use sharedesktop_video::{Access, Captured, Content, FrameSource, SourceError};
 
 use desk::{Desk, Visitor};
 use keyframes::FrameWeights;
@@ -35,7 +35,7 @@ pub use encoder::{Codec, Hardware, HardwareFactory};
 pub use network::{Listen, Reach, choose_address};
 pub use pairing::pair;
 pub use pattern::Pattern;
-pub use platform::{hardware_encoder, local_network, screen_capture};
+pub use platform::{Memory, hardware_encoder, local_network, screen_capture};
 pub use quality::{hz_help, is_valid_hz, is_valid_mbps, mbps_help};
 
 const STOPPED: &str = "el host dejó de compartir";
@@ -99,6 +99,8 @@ pub struct Summary {
     pub skipped: u64,
     /// Cuadros enviados sin que la pantalla cambiara.
     pub repeated: u64,
+    /// Imágenes que entregó el sistema durante la sesión, si se sabe.
+    pub delivered: Option<u64>,
     pub weights: FrameWeights,
     pub stages: Stages,
     /// Qué codificador se usó.
@@ -120,12 +122,15 @@ pub fn serve(
     let mut options = options.clone();
     let reporter = options.reporter.clone();
     let desk = Desk::open(listener, store, &reporter)?;
-    while let Some(visitor) = next_visitor(&desk, &mut options) {
+    while let Some(visitor) = next_visitor(&desk, source, &mut options)? {
         match serve_visitor(&desk, visitor, store, source, &mut options) {
             Ok(summary) => {
                 reporter.console(&format!(
-                    "Sesión terminada: {:?}\ncuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
+                    "Sesión terminada: {:?}\n{}cuadros {} | repetidos {} | omitidos por codificar {} | omitidos por la red {} | sin codificar {}\ncodificador: {}\n{}{}",
                     summary.reason,
+                    summary
+                        .delivered
+                        .map_or_else(String::new, |count| format!("imágenes del sistema {count} | ")),
                     summary.frames,
                     summary.repeated,
                     summary.omitted_encoding,
@@ -156,8 +161,17 @@ pub fn serve(
 }
 
 /// Espera al siguiente receptor atendiendo las órdenes. `None` si piden parar.
-fn next_visitor(desk: &Desk, options: &mut Options) -> Option<Visitor> {
+fn next_visitor(
+    desk: &Desk,
+    source: &mut dyn FrameSource,
+    options: &mut Options,
+) -> Result<Option<Visitor>, TransportError> {
     while !options.controls.is_stopped() {
+        // Sin esto, retirar el permiso no se notaría hasta la siguiente conexión.
+        if let Some(error) = source.ended() {
+            return Err(TransportError::Internal(short(&error)));
+        }
+        tell_access(source, &options.reporter);
         if let Some(change) = options.controls.take_quality() {
             let rejected = quality::apply(options, change);
             options.reporter.event(Event::Quality {
@@ -167,10 +181,39 @@ fn next_visitor(desk: &Desk, options: &mut Options) -> Option<Visitor> {
             });
         }
         if let Some(visitor) = desk.next(ORDER_INTERVAL) {
-            return Some(visitor);
+            return Ok(Some(visitor));
         }
     }
-    None
+    Ok(None)
+}
+
+/// Cuenta si cambió el acceso a la pantalla. Con receptor o sin él.
+fn tell_access(source: &mut dyn FrameSource, reporter: &Reporter) {
+    let Some(access) = source.access_changed() else {
+        return;
+    };
+    let (estado, text) = match access {
+        Access::Open => (
+            control::Access::Open,
+            "Se vuelve a compartir la pantalla".to_string(),
+        ),
+        Access::Locked { lag } => {
+            let lag = lag.map_or_else(String::new, |lag| {
+                format!(
+                    " El aviso llegó {} ms después de que el sistema cortara la captura",
+                    lag.as_millis()
+                )
+            });
+            let text = format!("Sesión bloqueada: no se muestra la pantalla.{lag}");
+            (control::Access::Locked, text)
+        }
+        Access::Asking => (
+            control::Access::Asking,
+            "El sistema pregunta otra vez qué pantalla compartir: elígela en su diálogo".into(),
+        ),
+    };
+    reporter.console(&text);
+    reporter.event(Event::Access { estado });
 }
 
 /// Atiende a un solo receptor.
@@ -182,7 +225,7 @@ pub fn serve_one(
 ) -> Result<Summary, TransportError> {
     let mut options = options.clone();
     let desk = Desk::open(listener, store, &options.reporter)?;
-    let Some(visitor) = next_visitor(&desk, &mut options) else {
+    let Some(visitor) = next_visitor(&desk, source, &mut options)? else {
         return Err(TransportError::Internal(STOPPED.into()));
     };
     serve_visitor(&desk, visitor, store, source, &mut options)
@@ -244,7 +287,9 @@ fn serve_session(
         alto: mode.height.into(),
         hz: mode.refresh_mhz / 1000,
     });
+    let size = source.size();
     let max_frames = options.max_frames;
+    let delivered = source.delivered();
     let mut stream = Stream::new(source, &prepared, mode, limit_mhz, options)
         .map_err(|error| TransportError::Internal(error.to_string()))?;
     let peer = transport.peer();
@@ -282,9 +327,13 @@ fn serve_session(
             "límite de cuadros".into()
         }
         Ok(End::Resized) => {
-            let reason = "la pantalla cambió de resolución; vuelve a conectarte";
-            connection.finish(reason)?;
-            reason.into()
+            let now = stream.size();
+            let reason = format!(
+                "la pantalla compartida cambió de tamaño, de {}x{} a {}x{}; vuelve a conectarte",
+                size.0, size.1, now.0, now.1
+            );
+            connection.finish(&reason)?;
+            reason
         }
         Ok(End::Source(error)) => {
             source_ended = matches!(error, SourceError::Ended(_) | SourceError::Denied);
@@ -295,7 +344,12 @@ fn serve_session(
         }
         Err(error) => connection.settle(error)?,
     };
+    let delivered = stream
+        .delivered()
+        .zip(delivered)
+        .map(|(now, before)| now.saturating_sub(before));
     Ok(Summary {
+        delivered,
         frames: stream.sequence,
         omitted_encoding: stream.omitted_encoding(),
         omitted_network: stream.omitted_network,
@@ -326,11 +380,12 @@ fn refresh_mhz(limit_mhz: u32, hz: Option<u32>) -> u32 {
 /// Pone al día la fuente, que pudo cambiar desde la última sesión.
 fn prepare(source: &mut dyn FrameSource) -> Result<Prepared, SourceError> {
     let captured = source.next(0, Duration::ZERO)?;
-    if matches!(captured, Captured::Unavailable) {
+    let unavailable = matches!(captured, Captured::Unavailable | Captured::Hidden(_));
+    if unavailable {
         source.discard();
     }
     Ok(Prepared {
-        unavailable: matches!(captured, Captured::Unavailable),
+        unavailable,
         image: match captured {
             Captured::New(timing) => Some(timing),
             _ => None,

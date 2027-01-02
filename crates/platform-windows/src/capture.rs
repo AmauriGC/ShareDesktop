@@ -1,4 +1,4 @@
-use sharedesktop_video::{FrameSource, Screen, ScreenCapture, SourceError};
+use sharedesktop_video::{FrameSource, Kind, Screen, ScreenCapture, SourceError, Wanted};
 use windows::{
     Win32::{
         Graphics::Dxgi::{
@@ -34,19 +34,20 @@ impl Default for WindowsCapture {
 }
 
 impl ScreenCapture for WindowsCapture {
+    fn kinds(&self) -> std::result::Result<Vec<Kind>, SourceError> {
+        Ok(vec![Kind::Copy])
+    }
+
     fn screens(&self) -> std::result::Result<Option<Vec<Screen>>, SourceError> {
         let outputs = outputs().map_err(|error| failed(&error))?;
         Ok(Some((1..).zip(&outputs).map(screen).collect()))
     }
 
-    fn open(
-        &mut self,
-        screen: Option<u32>,
-    ) -> std::result::Result<Box<dyn FrameSource>, SourceError> {
+    fn open(&mut self, wanted: Wanted) -> std::result::Result<Box<dyn FrameSource>, SourceError> {
         let outputs = outputs().map_err(|error| failed(&error))?;
-        let output = match screen {
-            Some(number) => (1..).zip(outputs).find(|(n, _)| *n == number),
-            None => (1..).zip(outputs).find(|(_, output)| {
+        let output = match wanted {
+            Wanted::Screen(number) => (1..).zip(outputs).find(|(n, _)| *n == number),
+            Wanted::Chosen => (1..).zip(outputs).find(|(_, output)| {
                 // La principal empieza siempre en el origen.
                 (output.position(), output.size().0 > 0) == ((0, 0), true)
             }),

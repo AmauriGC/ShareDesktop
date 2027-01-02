@@ -10,7 +10,7 @@
 use std::{fs, path::PathBuf};
 
 use serde_json::{Value, json};
-use sharedesktop::{App, Places, Screen};
+use sharedesktop::{App, Offer, Places, Screen};
 
 fn main() {
     let target = PathBuf::from(std::env::args().nth(1).expect_or_exit());
@@ -31,10 +31,13 @@ fn main() {
             size,
             position,
         };
-        Ok(vec![
-            screen(1, (1920, 1200), (0, 0)),
-            screen(2, (1920, 1080), (1920, 60)),
-        ])
+        Ok(Offer {
+            can_copy: true,
+            screens: Some(vec![
+                screen(1, (1920, 1200), (0, 0)),
+                screen(2, (1920, 1080), (1920, 60)),
+            ]),
+        })
     };
     let mut app = App::new(
         Places {
@@ -92,8 +95,8 @@ impl OrExit for Option<String> {
 
 const PHOTO_HEADER: &str = "/9j/4AAEAQL/wAALCABkAKABAREA";
 
-/// Hace de aplicación. Con `&sistema=linux`, como donde no se puede compartir el
-/// escritorio. `?tema=noche-paisaje&caso=codigo` elige qué se ve. Con
+/// Hace de aplicación. Con `&sistema=linux`, como en GNOME, donde la pantalla se elige en
+/// el diálogo; con `&sistema=otro`, como donde no se puede compartir el escritorio. `?tema=noche-paisaje&caso=codigo` elige qué se ve. Con
 /// `?tema=mono-foto&foto=clara`, también la imagen: oscura, clara o detalle.
 const SCRIPT: &str = r#"'use strict';
 {
@@ -101,16 +104,21 @@ const opciones = new URLSearchParams(location.search);
 const vista = @VISTA@;
 const temas = @TEMAS@;
 vista.tema = temas[opciones.get('tema') || 'mono-color'];
-vista.comparte_escritorio = opciones.get('sistema') !== 'linux';
-if (!vista.comparte_escritorio) vista.pantallas = [];
+vista.comparte_escritorio = opciones.get('sistema') !== 'otro';
+vista.elige_sistema = opciones.get('sistema') === 'linux';
+vista.permiso = { recordar: opciones.has('recordar'), guardado: opciones.has('recordar') };
+if (vista.elige_sistema || !vista.comparte_escritorio) vista.pantallas = [];
 const equipo = (huella, nombre, datos) => ({ huella, corta: huella, nombre, direccion: '192.0.2.10:7420', puede_verme: true, puedo_verlo: true, me_ve: false, lo_veo: false, imagen: null, ...datos });
 const conectado = { nombre: 'Portátil del salón', ancho: 1920, alto: 1200, hz: 60 };
-const estado = (nombres, base) => ({ cuadros_por_segundo: 59.8, mbps: 12.4, retraso_ms: 18.2, retraso_p99_ms: 27.9, errores: 0, omitidos_codificar: 2, omitidos_red: 0, etapas: nombres.map((nombre, i) => ({ nombre, ms: base[i] })) });
+const estado = (nombres, base) => ({ cuadros_por_segundo: 43.8, entregados_por_segundo: 44.1, mbps: 12.4, retraso_ms: 18.2, retraso_p99_ms: 27.9, errores: 0, omitidos_codificar: 2, omitidos_red: 0, etapas: nombres.map((nombre, i) => ({ nombre, ms: base[i] })) });
 vista.equipos = [equipo('a', 'Portátil del salón', { imagen: vista.imagen }), equipo('b', '<img src=x onerror=alert(1)><b>Equipo</b>', { puede_verme: false }), equipo('c', 'UnNombreLarguísimoSinEspaciosQueNoDeberíaRomperLaVentanaDeNingunaManera', { puedo_verlo: false })];
 const casos = {
   nada() {},
   vacio() { vista.equipos = []; },
   codigo() { vista.compartiendo = { que: 'la pantalla 1', direccion: '192.0.2.20:7420', codigo: { texto: '123456', intentos: 3, segundos: 94 }, equipo: null, estado: null }; },
+  preguntando() { vista.compartiendo = { que: 'una pantalla', preguntando: true, direccion: null, codigo: null, equipo: null, estado: null }; },
+  bloqueada() { casos.activo(); vista.viendo = null; vista.compartiendo.acceso = 'bloqueada'; },
+  otra_vez() { casos.activo(); vista.viendo = null; vista.compartiendo.acceso = 'preguntando'; },
   conectando() { vista.viendo = { direccion: '192.0.2.10:7420', nombre: 'Portátil del salón', emparejando: false, falta_codigo: false, equipo: null, estado: null }; },
   escribir() { vista.viendo = { direccion: '192.0.2.10:7420', emparejando: true, falta_codigo: true, equipo: null, estado: null }; },
   activo() {

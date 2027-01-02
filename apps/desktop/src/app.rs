@@ -6,7 +6,9 @@ use std::{
 };
 
 use serde::Deserialize;
-use sharedesktop_control::{Command, Event, Launch, PairingCode, Program, QualityChange, Status};
+use sharedesktop_control::{
+    Access, Command, Event, Launch, PairingCode, Program, QualityChange, Status,
+};
 use sharedesktop_security::{Peer, Permission, Store};
 use sharedesktop_settings::{
     Base, HZ_OPTIONS, ImageOverrides, ImageSettings, MBPS_RANGE, Quality, Settings, SettingsFile,
@@ -42,17 +44,50 @@ pub struct Screen {
     pub position: (i32, i32),
 }
 
+/// Lo que este equipo puede compartir.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offer {
+    pub can_copy: bool,
+    /// `None` si la pantalla la elige la persona en el diálogo del sistema.
+    pub screens: Option<Vec<Screen>>,
+}
+
+impl Offer {
+    pub(crate) fn is_chosen_by_system(&self) -> bool {
+        self.can_copy && self.screens.is_none()
+    }
+}
+
+/// Qué pantalla se comparte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Which {
+    Number(u32),
+    System(Ask),
+}
+
+/// La que se marque en el diálogo del sistema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Ask {
+    #[serde(rename = "elegir")]
+    Choose,
+}
+
 /// Lo que pide la página.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "pide", rename_all = "snake_case")]
 pub enum Request {
     /// Sin pantalla, se envía la imagen de prueba.
     Compartir {
-        pantalla: Option<u32>,
+        pantalla: Option<Which>,
         red: bool,
         emparejar: bool,
     },
     DetenerCompartir,
+    RecordarPermiso {
+        activa: bool,
+    },
+    OlvidarPermiso,
     Ver {
         huella: String,
     },
@@ -142,6 +177,10 @@ pub(crate) struct Encoder {
 pub(crate) struct Sharing {
     program: Program,
     pub what: String,
+    /// El diálogo del sistema está esperando una respuesta.
+    pub is_asking: bool,
+    /// Si el host puede mostrar la pantalla elegida.
+    pub access: Access,
     pub address: Option<String>,
     pub code: Option<Code>,
     pub peer: Option<Connected>,
@@ -175,8 +214,8 @@ pub struct App {
     save_at: Option<Instant>,
     store: Option<Store>,
     pub(crate) peers: Vec<Peer>,
-    pub(crate) screens: Vec<Screen>,
-    list_screens: fn() -> Result<Vec<Screen>, String>,
+    pub(crate) offer: Offer,
+    look: fn() -> Result<Offer, String>,
     pub(crate) sharing: Option<Sharing>,
     pub(crate) viewing: Option<Viewing>,
     pub(crate) messages: Vec<Message>,
@@ -187,15 +226,16 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(places: Places, list_screens: fn() -> Result<Vec<Screen>, String>) -> Self {
+    /// `look` solo consulta qué se puede compartir: no captura ni pide permiso.
+    pub fn new(places: Places, look: fn() -> Result<Offer, String>) -> Self {
         let mut app = Self {
             settings: Settings::default(),
             file: None,
             save_at: None,
             store: None,
             peers: Vec::new(),
-            screens: Vec::new(),
-            list_screens,
+            offer: Offer::default(),
+            look,
             sharing: None,
             viewing: None,
             messages: Vec::new(),
@@ -234,6 +274,14 @@ impl App {
                 emparejar,
             } => self.share(pantalla, red, emparejar)?,
             Request::DetenerCompartir => self.sharing = None,
+            Request::RecordarPermiso { activa } => {
+                if !activa {
+                    self.forget_permission()?;
+                }
+                self.settings.remember_permission = activa;
+                self.changed();
+            }
+            Request::OlvidarPermiso => self.forget_permission()?,
             Request::Ver { huella } => {
                 let peer = self
                     .peer(&huella)
@@ -338,6 +386,21 @@ impl App {
         Ok(())
     }
 
+    fn forget_permission(&self) -> Result<(), String> {
+        self.store
+            .as_ref()
+            .ok_or("no se pudo abrir la carpeta de las claves")?
+            .forget_capture_permission()
+            .map_err(|error| error.to_string())
+    }
+
+    /// Si hay un permiso para compartir sin que el sistema pregunte.
+    pub(crate) fn has_permission(&self) -> bool {
+        self.store
+            .as_ref()
+            .is_some_and(Store::has_capture_permission)
+    }
+
     /// Imagen de fondo guardada, lista para la página.
     pub fn photo(&self) -> Result<String, String> {
         let bytes = fs::read(self.places.settings.join(PHOTO_FILE))
@@ -401,7 +464,7 @@ impl App {
         Ok(launch)
     }
 
-    fn share(&mut self, screen: Option<u32>, lan: bool, pair: bool) -> Result<(), String> {
+    fn share(&mut self, screen: Option<Which>, lan: bool, pair: bool) -> Result<(), String> {
         if self.sharing.is_some() {
             return Err("ya se está compartiendo; detenlo antes".into());
         }
@@ -415,9 +478,16 @@ impl App {
             .arg("--codificador")
             .arg(if self.settings.gpu { "auto" } else { "cpu" });
         let what = match screen {
-            Some(number) => {
+            Some(Which::Number(number)) => {
                 launch = launch.arg("--pantalla").arg(number.to_string());
                 format!("la pantalla {number}")
+            }
+            Some(Which::System(Ask::Choose)) => {
+                launch = launch.arg("--pantalla").arg("elegir");
+                if self.settings.remember_permission {
+                    launch = launch.arg("--recordar-permiso");
+                }
+                "una pantalla".into()
             }
             None => {
                 launch = launch.arg("--resolucion").arg("1920x1080");
@@ -439,6 +509,8 @@ impl App {
         self.sharing = Some(Sharing {
             program,
             what,
+            is_asking: matches!(screen, Some(Which::System(_))),
+            access: Access::Open,
             address: None,
             code: None,
             peer: None,
@@ -496,6 +568,7 @@ impl App {
                 intentos,
                 direccion,
             } => {
+                sharing.is_asking = false;
                 sharing.address = Some(direccion);
                 sharing.code = Some(Code {
                     code: codigo,
@@ -511,7 +584,11 @@ impl App {
                 );
                 self.refresh_peers();
             }
-            Event::Ready { direccion, .. } => sharing.address = Some(direccion),
+            Event::Ready { direccion, .. } => {
+                sharing.is_asking = false;
+                sharing.address = Some(direccion);
+            }
+            Event::Access { estado } => sharing.access = estado,
             Event::Connected {
                 nombre,
                 huella,
@@ -694,8 +771,8 @@ impl App {
     }
 
     fn refresh_screens(&mut self) {
-        match (self.list_screens)() {
-            Ok(screens) => self.screens = screens,
+        match (self.look)() {
+            Ok(offer) => self.offer = offer,
             Err(error) => self.say(true, format!("No se pudieron ver las pantallas: {error}")),
         }
     }
@@ -797,10 +874,17 @@ mod tests {
         assert!(
             parse(r#"{"pide":"compartir","pantalla":null,"red":false,"emparejar":true}"#).is_ok()
         );
+        for good in [
+            r#"{"pide":"compartir","pantalla":2,"red":true,"emparejar":false}"#,
+            r#"{"pide":"compartir","pantalla":"elegir","red":true,"emparejar":false}"#,
+        ] {
+            assert!(parse(good).is_ok(), "{good}");
+        }
         assert!(parse(r#"{"pide":"detener_compartir"}"#).is_ok());
         for bad in [
             r#"{"pide":"ejecutar","programa":"x"}"#,
             r#"{"pide":"compartir","pantalla":-1,"red":false,"emparejar":true}"#,
+            r#"{"pide":"compartir","pantalla":"otra","red":false,"emparejar":true}"#,
             r#"{"pide":"imagen","mbps":"muchos"}"#,
             "{}",
         ] {

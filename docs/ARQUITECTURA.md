@@ -25,7 +25,7 @@ Solo el host necesita un controlador de pantalla. El receptor es una aplicación
 | Equipo | Papel | Datos conocidos |
 |---|---|---|
 | Laptop Windows 11 | Host principal y desarrollo | Intel(R) Graphics integrada, controlador 32.0.101.8132 |
-| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host desde la tarea 009 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
+| Laptop Ubuntu, HP 15-fd0xxx | Receptor y desarrollo; host desde la tarea 007 | GNOME en Wayland. Intel UHD (Alder Lake-N) |
 | Equipo con Arch | Receptor y desarrollo; host desde la tarea 010 | Wayfire y GPU, por confirmar |
 | Teléfono 1 | Receptor | Android 13 |
 | Teléfono 2 | Receptor | Android 16 |
@@ -99,10 +99,19 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 
 ### 6. Captura: un trait para todos los sistemas
 
-`ScreenCapture` enumera y abre pantallas, y `FrameSource` entrega imágenes I420 con el puntero dibujado. Viven en `video`, sin tipos de ningún sistema, y sirven tanto para pedir imágenes (Windows) como para recibirlas (PipeWire).
+`ScreenCapture` dice qué se puede compartir, enumera las pantallas y abre una, y `FrameSource` entrega imágenes I420 con el puntero dibujado. Viven en `video`, sin tipos de ningún sistema, y sirven tanto para pedir imágenes (Windows) como para recibirlas (PipeWire).
 
 - Windows: [DXGI Desktop Duplication](https://learn.microsoft.com/windows/win32/direct3ddxgi/desktop-dup-api), sin borde ni avisos. Se descartó Windows.Graphics.Capture porque dibuja un borde amarillo y quitarlo exige permiso del usuario.
 - Tras 1 segundo sin acceso, por ejemplo con la sesión bloqueada, se envía negro y se olvida la última imagen.
+- Ubuntu: portal ScreenCast y PipeWire, solo con GNOME.
+  - La pantalla la elige la persona en el diálogo del sistema, al empezar. El permiso se puede recordar, apagado al inicio: se guarda en la carpeta de las claves, con sus permisos, y es de un solo uso.
+  - **La captura solo está abierta con un receptor y la sesión desbloqueada.** El resto del tiempo se cierra, aunque el permiso siga. Al abrirla otra vez, GNOME entrega la pantalla completa.
+  - **Al bloquear, GNOME cierra la captura** con el mismo aviso que al retirar el permiso. Se envía negro en ese momento y se espera hasta 1,5 s para saber cuál de los dos fue.
+  - El bloqueo se sabe por dos avisos: `LockedHint` de logind, que GNOME cambia al cortar, y `org.gnome.ScreenSaver`, que llega al final de la animación y a veces no llega. Basta uno para ocultar. Si alguno no se puede consultar, no se comparte.
+  - Si fue un bloqueo, el receptor sigue conectado en negro y la captura se pide otra vez al desbloquear, con un permiso que solo vive en memoria si no se eligió recordarlo. Si se retiró el permiso, termina y no se reabre.
+  - Al copiar, el cursor ya viene dibujado en la imagen. Aparte, GNOME 50 avisa de él sin parar y con dos pantallas puede no llegar ninguna imagen.
+  - Solo memoria compartida, sin DMA-BUF. Al copiar llegan de 40 a 44 imágenes por segundo de 60: se acepta por ahora ([tarea 007](tareas/007-plan.md)).
+  - El fin del permiso se nota por dos vías: el portal cierra la sesión o el nodo de PipeWire desaparece.
 
 ### 7. La aplicación maneja al host y al receptor como programas aparte
 
@@ -122,6 +131,7 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
 ### 9. Instaladores: se crean y se prueban en GitHub
 
 - Windows usa Inno Setup y va en `%LOCALAPPDATA%\Programs\ShareDesktop`. El empaquetador de Tauri instalaría en `%LOCALAPPDATA%\ShareDesktop`, donde están las claves. Ubuntu usa `dpkg-deb` y Arch, un `PKGBUILD`.
+- El mínimo es Ubuntu 24.04: la biblioteca `pipewire` no compila con la versión que trae la 22.04. El `.deb` se compila en 24.04 y declara las bibliotecas de esa versión, así que `apt` lo rechaza en 22.04.
 - En Windows la biblioteca de C++ de Microsoft va dentro de los programas (`.cargo/config.toml`): no todos los equipos tienen `vcruntime140.dll`.
 - Cada paquete se instala, se usa, se actualiza y se desinstala antes de llegar al borrador. NASM se comprueba buscando su código dentro de los programas instalados.
 - Los paquetes pasan cifrados de un trabajo a otro, porque los artefactos de un repositorio público los puede bajar cualquiera con cuenta. Solo el trabajo que crea el borrador puede escribir.
@@ -139,7 +149,7 @@ crates/
   control/           eventos y órdenes entre la aplicación y los programas
   video/             traits de captura, códec e imagen común
   platform-windows/  monitor virtual y captura
-  platform-linux/    portal, Hyprland, EVDI
+  platform-linux/    portal de GNOME y PipeWire; después, Hyprland y EVDI
 apps/
   desktop/           aplicación con ventana, que maneja a los otros dos
   host/              programa del equipo principal

@@ -8,7 +8,7 @@ set -euo pipefail
 version=$1 commit=$2
 nombre=${version//-/}
 
-pacman -Syu --noconfirm --needed git nasm rustup webkit2gtk-4.1 gtk3 libxcursor libxi libxkbcommon-x11
+pacman -Syu --noconfirm --needed git nasm rustup webkit2gtk-4.1 gtk3 libpipewire clang pkgconf libxcursor libxi libxkbcommon-x11
 useradd -m obrero
 git config --system --add safe.directory '*'
 suma=$(sha256sum /licencias/LICENCIAS.txt | cut -d' ' -f1)

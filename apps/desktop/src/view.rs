@@ -45,8 +45,13 @@ impl App {
                 })
             }).collect::<Vec<_>>(),
             // La imagen de prueba se puede enviar siempre.
-            "comparte_escritorio": System::current() == System::Windows,
-            "pantallas": self.screens.iter().map(|screen| json!({
+            "comparte_escritorio": self.offer.can_copy,
+            "elige_sistema": self.offer.is_chosen_by_system(),
+            "permiso": {
+                "recordar": self.settings.remember_permission,
+                "guardado": self.has_permission(),
+            },
+            "pantallas": self.offer.screens.iter().flatten().map(|screen| json!({
                 "numero": screen.number,
                 "nombre": screen.name,
                 "ancho": screen.size.0,
@@ -112,6 +117,8 @@ fn image(image: &ImageSettings) -> Value {
 fn sharing(sharing: &Sharing) -> Value {
     json!({
         "que": sharing.what,
+        "preguntando": sharing.is_asking,
+        "acceso": sharing.access,
         "direccion": sharing.address,
         "codigo": sharing.code.as_ref().map(|code| json!({
             "texto": code.code.reveal(),

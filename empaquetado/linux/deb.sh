@@ -28,6 +28,7 @@ Architecture: amd64
 Maintainer: AmauriGC <AmauriGC@users.noreply.github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$raiz" | cut -f1)
 Depends: $enlazadas, $al_abrir
+Recommends: xdg-desktop-portal
 Section: net
 Priority: optional
 Homepage: https://github.com/AmauriGC/ShareDesktop

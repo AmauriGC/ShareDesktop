@@ -26,7 +26,7 @@ trap deshacer ERR
 etiqueta_visible() {
   case $1 in
     *-windows-x64-setup.exe) echo 'Windows 10 y 11 (instalador)' ;;
-    *-ubuntu-amd64.deb) echo 'Ubuntu 22.04 o posterior' ;;
+    *-ubuntu-amd64.deb) echo 'Ubuntu 24.04 o posterior' ;;
     *-arch-x86_64.pkg.tar.zst) echo 'Arch Linux (experimental)' ;;
     PKGBUILD) echo 'Arch Linux: receta para compilarlo' ;;
     LICENCIAS.txt) echo 'Licencias' ;;

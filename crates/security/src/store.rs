@@ -15,6 +15,10 @@ use crate::{
 
 const KEY_FILE: &str = "identidad.key";
 const PEERS_FILE: &str = "equipos.json";
+/// Lo que permite volver a capturar sin otro diálogo del sistema.
+const CAPTURE_FILE: &str = "permiso-pantalla";
+/// Uno mayor no lo escribió este programa.
+const MAX_CAPTURE_BYTES: u64 = 4096;
 const LOCK_FILE: &str = "bloqueo";
 /// Mínimo de letras de una huella para olvidar un equipo.
 const MIN_PREFIX: usize = 8;
@@ -143,6 +147,45 @@ impl Store {
             };
             Ok(peers.remove(index))
         })
+    }
+
+    /// Saca el permiso de captura guardado. Es de un solo uso: aquí deja de existir.
+    pub fn take_capture_permission(&self) -> Result<Option<Zeroizing<String>>, SecurityError> {
+        let _lock = lock(&self.dir)?;
+        let path = self.dir.join(CAPTURE_FILE);
+        let token = match fs::metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(failed(&path, error)),
+            Ok(data) if data.len() > MAX_CAPTURE_BYTES => None,
+            Ok(_) => {
+                check_private(&path)?;
+                // Uno ilegible se descarta: el sistema volverá a preguntar.
+                let bytes = Zeroizing::new(fs::read(&path).map_err(|error| failed(&path, error))?);
+                let text = std::str::from_utf8(&bytes).ok();
+                text.map(|text| Zeroizing::new(text.to_owned()))
+            }
+        };
+        fs::remove_file(&path).map_err(|error| failed(&path, error))?;
+        Ok(token.filter(|token| !token.is_empty()))
+    }
+
+    pub fn save_capture_permission(&self, token: &str) -> Result<(), SecurityError> {
+        let _lock = lock(&self.dir)?;
+        write_private(&self.dir.join(CAPTURE_FILE), token.as_bytes())
+    }
+
+    /// Olvida el permiso de captura, si había.
+    pub fn forget_capture_permission(&self) -> Result<(), SecurityError> {
+        let _lock = lock(&self.dir)?;
+        let path = self.dir.join(CAPTURE_FILE);
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(failed(&path, error)),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn has_capture_permission(&self) -> bool {
+        self.dir.join(CAPTURE_FILE).exists()
     }
 
     /// Texto para `--listar-equipos`.

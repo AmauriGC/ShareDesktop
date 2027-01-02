@@ -10,8 +10,9 @@ use std::{
 };
 
 use serde_json::Value;
-use sharedesktop::{App, Places, Request, Reservation, Screen, licenses, reserve};
+use sharedesktop::{App, Offer, Places, Request, Reservation, Screen, licenses, reserve};
 use sharedesktop_host::screen_capture;
+use sharedesktop_video::Kind;
 use tauri::{Context, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, ipc::Channel};
 
 const TICK: Duration = Duration::from_millis(200);
@@ -82,7 +83,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         Reservation::Free(file) => file,
     };
     let shared = Shared(Arc::new(Mutex::new(Inner {
-        app: App::new(places, list_screens),
+        app: App::new(places, look),
         pages: Vec::new(),
     })));
     let ticking = shared.clone();
@@ -172,23 +173,26 @@ fn places() -> Result<Places, Box<dyn Error>> {
     })
 }
 
-/// Solo pregunta cuáles hay: no captura ninguna.
-fn list_screens() -> Result<Vec<Screen>, String> {
-    // En Linux compartir todavía no existe, y no es un error que mostrar.
-    let Ok(capture) = screen_capture() else {
-        return Ok(Vec::new());
+/// Solo pregunta qué hay: no captura nada ni pide permiso.
+fn look() -> Result<Offer, String> {
+    // Un escritorio de Linux sin lo necesario no es un error que mostrar.
+    let Ok(capture) = screen_capture(None) else {
+        return Ok(Offer::default());
     };
+    let can_copy = capture
+        .kinds()
+        .is_ok_and(|kinds| kinds.contains(&Kind::Copy));
     let screens = capture.screens().map_err(|error| error.to_string())?;
-    Ok(screens
-        .unwrap_or_default()
-        .into_iter()
-        .map(|screen| Screen {
-            number: screen.number,
-            name: screen.name,
-            size: screen.size,
-            position: screen.position,
-        })
-        .collect())
+    let screen = |screen: sharedesktop_video::Screen| Screen {
+        number: screen.number,
+        name: screen.name,
+        size: screen.size,
+        position: screen.position,
+    };
+    Ok(Offer {
+        can_copy,
+        screens: screens.map(|screens| screens.into_iter().map(screen).collect()),
+    })
 }
 
 #[cfg(test)]

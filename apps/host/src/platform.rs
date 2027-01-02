@@ -1,19 +1,59 @@
 //! Único sitio donde el host elige según el sistema operativo.
 
+use sharedesktop_control::Reporter;
+use sharedesktop_security::Store;
 use sharedesktop_transport::LocalNetwork;
 use sharedesktop_video::{EncoderSettings, ScreenCapture, SourceError, VideoError};
 
 use crate::encoder::Hardware;
 
+/// Dónde recordar el permiso para capturar, y a quién avisar si no se puede.
+pub type Memory = (Store, Reporter);
+
+/// Con `remember`, el sistema que pide permiso no vuelve a preguntar.
 #[cfg(windows)]
-pub fn screen_capture() -> Result<Box<dyn ScreenCapture>, SourceError> {
+pub fn screen_capture(_: Option<Memory>) -> Result<Box<dyn ScreenCapture>, SourceError> {
     Ok(Box::new(
         sharedesktop_platform_windows::WindowsCapture::new(),
     ))
 }
 
-#[cfg(not(windows))]
-pub fn screen_capture() -> Result<Box<dyn ScreenCapture>, SourceError> {
+#[cfg(target_os = "linux")]
+pub fn screen_capture(remember: Option<Memory>) -> Result<Box<dyn ScreenCapture>, SourceError> {
+    use sharedesktop_platform_linux::{LinuxCapture, Remember};
+
+    struct Saved(Memory);
+
+    impl Saved {
+        /// El permiso no sale en el aviso.
+        fn check<T>(&self, result: Result<T, sharedesktop_security::SecurityError>) -> Option<T> {
+            result
+                .map_err(|error| {
+                    let text = format!("No se pudo recordar el permiso: {error}");
+                    self.0.1.warn(&text);
+                })
+                .ok()
+        }
+    }
+
+    impl Remember for Saved {
+        fn take(&mut self) -> Option<String> {
+            let token = self.check(self.0.0.take_capture_permission())??;
+            Some(token.as_str().to_owned())
+        }
+
+        fn save(&mut self, token: &str) {
+            self.check(self.0.0.save_capture_permission(token));
+        }
+    }
+
+    Ok(Box::new(LinuxCapture::new(remember.map(|memory| {
+        Box::new(Saved(memory)) as Box<dyn Remember>
+    }))))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn screen_capture(_: Option<Memory>) -> Result<Box<dyn ScreenCapture>, SourceError> {
     Err(SourceError::Failed(
         "todavía no está disponible en este sistema".into(),
     ))

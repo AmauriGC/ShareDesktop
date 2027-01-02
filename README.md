@@ -9,7 +9,7 @@ Muestra en un equipo la pantalla de otro que está en la misma red. Las conexion
 | | Windows | Ubuntu | Arch (experimental) |
 |---|---|---|---|
 | Ver la pantalla de otro equipo | Sí | Sí | Sin probar en un equipo real |
-| Compartir su pantalla | Sí | Todavía no: solo una imagen de prueba | Todavía no: solo una imagen de prueba |
+| Compartir su pantalla | Sí | Sí, con GNOME en Wayland | Solo con GNOME en Wayland, sin probar |
 
 Todavía no hace nada de esto:
 
@@ -30,7 +30,7 @@ Los archivos están en [Releases](https://github.com/AmauriGC/ShareDesktop/relea
 
 La primera vez que compartas en tu red, Windows preguntará por el cortafuegos. Permite el acceso en redes **privadas**.
 
-### Ubuntu 22.04 o posterior
+### Ubuntu 24.04 o posterior
 
 Descarga `ShareDesktop-…-ubuntu-amd64.deb` y, en la carpeta donde quedó:
 
@@ -61,7 +61,7 @@ Compara el resultado con la línea de `SHA256SUMS`:
 
 Los dos deben estar en la misma red. Solo se hace una vez.
 
-1. En el que comparte: **Inicio**, **Compartir mi escritorio**, elige la pantalla y **Mi red**, y pulsa **Empezar y emparejar otro equipo**. Aparecen una dirección y un código de 6 dígitos. En Ubuntu y Arch el botón es **Probar la conexión** y envía una imagen de prueba.
+1. En el que comparte: **Inicio**, **Compartir mi escritorio**, elige la pantalla y **Mi red**, y pulsa **Empezar y emparejar otro equipo**. Aparecen una dirección y un código de 6 dígitos. En Ubuntu la pantalla se elige en el diálogo del sistema, que sale al empezar; en un escritorio que no sea GNOME el botón es **Probar la conexión** y solo envía una imagen de prueba.
 2. En el otro: **Inicio**, **Usar como pantalla**, escribe la dirección y después el código.
 
 El código dura 2 minutos. Las siguientes veces basta con elegir el equipo en la lista. Para dejar de confiar en uno, olvídalo en esa misma lista.
