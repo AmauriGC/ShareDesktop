@@ -2,18 +2,19 @@ use std::{error::Error, net::TcpListener, process::ExitCode};
 
 use sharedesktop_control::{Controls, Event, PairingCode, Reporter, Role};
 use sharedesktop_host::{
-    Codec, DEFAULT_IN_FLIGHT, Options, Pattern, Reach, choose_address, hz_help, is_valid_hz,
-    is_valid_mbps, local_network, mbps_help, pair, screen_capture, serve,
+    Codec, DEFAULT_IN_FLIGHT, Memory, Options, Pattern, Reach, choose_address, hz_help,
+    is_valid_hz, is_valid_mbps, local_network, mbps_help, pair, screen_capture, serve,
 };
-use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Store, computer_name, data_dir};
+use sharedesktop_security::{ATTEMPTS, CODE_LIFETIME, Capture, Store, computer_name, data_dir};
 use sharedesktop_transport::{PairingError, parse_address};
 use sharedesktop_video::{Content, FrameSource, SourceError, Wanted, check_size};
 
 const USAGE: &str = "Uso: sharedesktop-host [OPCIONES]
   --resolucion ANCHOxALTO  patrón de prueba de ese tamaño (1280x720 si no se indica)
-  --pantalla N             envía la pantalla N; en Linux, `elegir`: se marca en el
-                           diálogo del sistema
-  --recordar-permiso       con `--pantalla elegir`, no volver a preguntar
+  --pantalla N             envía la pantalla N; en Linux, `elegir`, que se marca en el
+                           diálogo del sistema, o `nueva`, que se añade al escritorio
+                           del tamaño de la del receptor
+  --recordar-permiso       con `--pantalla elegir` o `nueva`, no volver a preguntar
   --red [DIRECCIÓN]        escucha en la red local, no solo en este equipo
   --emparejar              muestra un código para un equipo nuevo; con --pantalla o
                            --resolucion, comparte al terminar
@@ -63,6 +64,19 @@ enum Source {
     Screen(u32),
     /// La marca la persona en el diálogo del sistema.
     Chosen,
+    /// Una pantalla que no existía. También pide permiso.
+    New,
+}
+
+impl Source {
+    /// Lo que se abre en el sistema, si este pide permiso, y con qué permiso guardado.
+    fn asked(self) -> Option<(Wanted, Capture)> {
+        match self {
+            Self::Chosen => Some((Wanted::Chosen, Capture::Copy)),
+            Self::New => Some((Wanted::New, Capture::NewScreen)),
+            Self::Pattern { .. } | Self::Screen(_) => None,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -192,9 +206,13 @@ fn share(
     // El permiso se pide al empezar, no cuando alguien se conecta. La captura sigue
     // cerrada hasta que haya un receptor.
     let mut chosen = None;
-    if source == Some(Source::Chosen) {
-        let memory = remember.then(|| (store.clone(), reporter.clone()));
-        chosen = match screen_capture(memory)?.open(Wanted::Chosen) {
+    if let Some((wanted, what)) = source.and_then(Source::asked) {
+        let memory = remember.then(|| Memory {
+            store: store.clone(),
+            reporter: reporter.clone(),
+            what,
+        });
+        chosen = match screen_capture(memory)?.open(wanted) {
             // Cancelar es una respuesta, no un fallo.
             Err(error @ SourceError::Denied) => {
                 reporter.say(&error.to_string());
@@ -239,6 +257,7 @@ fn share(
         );
     }
 
+    let is_new_screen = source == Source::New;
     let mut source: Box<dyn FrameSource> = match source {
         Source::Pattern { width, height } => {
             Box::new(Pattern::new(width, height).map_err(SourceError::from)?)
@@ -247,20 +266,22 @@ fn share(
             options.content = Content::Screen;
             screen_capture(None)?.open(Wanted::Screen(number))?
         }
-        Source::Chosen => {
+        Source::Chosen | Source::New => {
             options.content = Content::Screen;
             chosen.ok_or("no se eligió ninguna pantalla")?
         }
     };
-    let (width, height) = source.size();
-    reporter.console(&format!(
-        "Esperando un receptor en {addr}, video de {width}x{height}"
-    ));
+    let size = (!is_new_screen).then(|| source.size());
+    let what = size.map_or_else(
+        || "la pantalla nueva aparecerá cuando se conecte, del tamaño de la suya".into(),
+        |(width, height)| format!("video de {width}x{height}"),
+    );
+    reporter.console(&format!("Esperando un receptor en {addr}, {what}"));
     reporter.event(Event::Ready {
         papel: Role::Host,
         direccion: addr.to_string(),
-        ancho: u32::try_from(width).ok(),
-        alto: u32::try_from(height).ok(),
+        ancho: size.and_then(|size| u32::try_from(size.0).ok()),
+        alto: size.and_then(|size| u32::try_from(size.1).ok()),
     });
     if !on_this_computer {
         reporter.console(&format!(
@@ -272,7 +293,7 @@ fn share(
 
 fn list_screens() -> Result<(), SourceError> {
     let Some(screens) = screen_capture(None)?.screens()? else {
-        println!("En este sistema la pantalla se elige al empezar, con --pantalla elegir.");
+        println!("En este sistema la pantalla se elige al empezar, con --pantalla elegir o nueva.");
         return Ok(());
     };
     if screens.is_empty() {
@@ -302,8 +323,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 let value = args.next().unwrap_or_default();
                 let screen = match value.as_str() {
                     "elegir" => Source::Chosen,
+                    "nueva" => Source::New,
                     number => Source::Screen(number.parse().map_err(
-                        |_| "--pantalla necesita un número o `elegir`; mira --listar-pantallas",
+                        |_| "--pantalla necesita un número, `elegir` o `nueva`; mira --listar-pantallas",
                     )?),
                 };
                 source.replace(screen).is_some()
@@ -368,8 +390,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             ));
         }
     }
-    if remember && source != Some(Source::Chosen) {
-        return Err("--recordar-permiso solo va con --pantalla elegir".into());
+    if remember && source.and_then(Source::asked).is_none() {
+        return Err("--recordar-permiso solo va con --pantalla elegir o nueva".into());
     }
     match alone {
         Some(command) if count == 1 => Ok(command),
@@ -441,6 +463,10 @@ mod tests {
             (
                 &["--pantalla", "elegir"],
                 share(Some(Source::Chosen), ThisComputer, false),
+            ),
+            (
+                &["--pantalla", "nueva"],
+                share(Some(Source::New), ThisComputer, false),
             ),
             (&["--emparejar"], share(None, ThisComputer, true)),
             (

@@ -1,14 +1,19 @@
 //! Único sitio donde el host elige según el sistema operativo.
 
 use sharedesktop_control::Reporter;
-use sharedesktop_security::Store;
+use sharedesktop_security::{Capture, Store};
 use sharedesktop_transport::LocalNetwork;
 use sharedesktop_video::{EncoderSettings, ScreenCapture, SourceError, VideoError};
 
 use crate::encoder::Hardware;
 
-/// Dónde recordar el permiso para capturar, y a quién avisar si no se puede.
-pub type Memory = (Store, Reporter);
+/// Dónde recordar el permiso para capturar.
+pub struct Memory {
+    pub store: Store,
+    /// A quién avisar si no se puede.
+    pub reporter: Reporter,
+    pub what: Capture,
+}
 
 /// Con `remember`, el sistema que pide permiso no vuelve a preguntar.
 #[cfg(windows)]
@@ -30,7 +35,7 @@ pub fn screen_capture(remember: Option<Memory>) -> Result<Box<dyn ScreenCapture>
             result
                 .map_err(|error| {
                     let text = format!("No se pudo recordar el permiso: {error}");
-                    self.0.1.warn(&text);
+                    self.0.reporter.warn(&text);
                 })
                 .ok()
         }
@@ -38,12 +43,12 @@ pub fn screen_capture(remember: Option<Memory>) -> Result<Box<dyn ScreenCapture>
 
     impl Remember for Saved {
         fn take(&mut self) -> Option<String> {
-            let token = self.check(self.0.0.take_capture_permission())??;
+            let token = self.check(self.0.store.take_capture_permission(self.0.what))??;
             Some(token.as_str().to_owned())
         }
 
         fn save(&mut self, token: &str) {
-            self.check(self.0.0.save_capture_permission(token));
+            self.check(self.0.store.save_capture_permission(self.0.what, token));
         }
     }
 

@@ -15,5 +15,5 @@ pub use known::{Peer, Permission};
 pub use pairing::{
     ATTEMPTS, CODE_LIFETIME, Code, Confirmation, Exchange, Offer, PairingContext, Side,
 };
-pub use store::{Store, computer_name, data_dir};
+pub use store::{Capture, Store, computer_name, data_dir};
 pub use tls::{Purpose, client_config, peer_fingerprint, server_config, server_name};

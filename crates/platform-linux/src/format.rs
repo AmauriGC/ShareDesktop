@@ -20,9 +20,24 @@ const MIN_SCREEN: u32 = 64;
 const MAX_SCREEN: u32 = 16384;
 
 /// Formatos que se aceptan, ya serializados. Sin modificadores, para recibir memoria
-/// compartida y no DMA-BUF.
-pub fn offer() -> Result<Vec<u8>, String> {
+/// compartida y no DMA-BUF. Con `new_screen`, GNOME crea una pantalla de ese tamaño.
+pub fn offer(new_screen: Option<(u32, u32)>) -> Result<Vec<u8>, String> {
     let side = |width, height| Rectangle { width, height };
+    let size = match new_screen {
+        // Valor fijo: con un rango, GNOME podría elegir otro.
+        Some((width, height)) => {
+            property!(FormatProperties::VideoSize, Rectangle, side(width, height))
+        }
+        None => property!(
+            FormatProperties::VideoSize,
+            Choice,
+            Range,
+            Rectangle,
+            side(1920, 1080),
+            side(MIN_SCREEN, MIN_SCREEN),
+            side(MAX_SCREEN, MAX_SCREEN)
+        ),
+    };
     serialize(object!(
         SpaTypes::ObjectParamFormat,
         ParamType::EnumFormat,
@@ -37,17 +52,9 @@ pub fn offer() -> Result<Vec<u8>, String> {
             VideoFormat::BGRx,
             VideoFormat::BGRA
         ),
-        property!(
-            FormatProperties::VideoSize,
-            Choice,
-            Range,
-            Rectangle,
-            side(1920, 1080),
-            side(MIN_SCREEN, MIN_SCREEN),
-            side(MAX_SCREEN, MAX_SCREEN)
-        ),
+        size,
         // 0/1: llegan cuando algo cambia, no a ritmo fijo. Sin `maxFramerate`, el límite
-        // es la frecuencia de la pantalla.
+        // es la frecuencia de la pantalla; en una nueva, GNOME pone 60.
         property!(
             FormatProperties::VideoFramerate,
             Fraction,

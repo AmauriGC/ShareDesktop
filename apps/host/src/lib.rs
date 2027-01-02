@@ -140,12 +140,13 @@ pub fn serve(
                     summary.weights,
                     summary.stages
                 ));
-                reporter.event(Event::Disconnected {
-                    motivo: summary.reason.clone(),
-                });
+                // El motivo saldrá como error, porque el host termina. Una vez basta.
                 if summary.source_ended {
                     return Err(TransportError::Internal(summary.reason));
                 }
+                reporter.event(Event::Disconnected {
+                    motivo: summary.reason.clone(),
+                });
             }
             Err(error) => {
                 if !reporter.is_control() {
@@ -257,8 +258,10 @@ fn serve_session(
         image: None,
         unavailable: false,
     };
+    let screen = visitor.hello.mode;
+    source.fit((screen.width.into(), screen.height.into()));
     let limit_mhz = visitor.hello.mode.refresh_mhz.min(MAX_REFRESH_MHZ);
-    // El host decide la resolución y respeta la frecuencia del receptor.
+    // El host decide la resolución, salvo en una pantalla nueva, y respeta la frecuencia.
     let mode = match prepare(source)
         .map_err(|error| short(&error))
         .and_then(|ready| {

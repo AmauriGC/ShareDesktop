@@ -33,6 +33,7 @@ fn main() {
         };
         Ok(Offer {
             can_copy: true,
+            can_extend: false,
             screens: Some(vec![
                 screen(1, (1920, 1200), (0, 0)),
                 screen(2, (1920, 1080), (1920, 60)),
@@ -106,7 +107,8 @@ const temas = @TEMAS@;
 vista.tema = temas[opciones.get('tema') || 'mono-color'];
 vista.comparte_escritorio = opciones.get('sistema') !== 'otro';
 vista.elige_sistema = opciones.get('sistema') === 'linux';
-vista.permiso = { recordar: opciones.has('recordar'), guardado: opciones.has('recordar') };
+vista.pantalla_nueva = vista.elige_sistema;
+vista.permiso = { recordar: opciones.has('recordar'), guardado: opciones.has('recordar'), guardado_nueva: false };
 if (vista.elige_sistema || !vista.comparte_escritorio) vista.pantallas = [];
 const equipo = (huella, nombre, datos) => ({ huella, corta: huella, nombre, direccion: '192.0.2.10:7420', puede_verme: true, puedo_verlo: true, me_ve: false, lo_veo: false, imagen: null, ...datos });
 const conectado = { nombre: 'Portátil del salón', ancho: 1920, alto: 1200, hz: 60 };
@@ -119,6 +121,10 @@ const casos = {
   preguntando() { vista.compartiendo = { que: 'una pantalla', preguntando: true, direccion: null, codigo: null, equipo: null, estado: null }; },
   bloqueada() { casos.activo(); vista.viendo = null; vista.compartiendo.acceso = 'bloqueada'; },
   otra_vez() { casos.activo(); vista.viendo = null; vista.compartiendo.acceso = 'preguntando'; },
+  nueva_espera() { vista.compartiendo = { que: 'una pantalla nueva', nueva: true, direccion: '192.0.2.20:7420', codigo: null, equipo: null, estado: null }; },
+  nueva() { casos.activo(); vista.viendo = null; vista.avisos = []; Object.assign(vista.compartiendo, { nueva: true, pantalla: { ancho: 1920, alto: 1200 } }); },
+  nueva_sola() { casos.nueva(); vista.compartiendo.equipo = null; vista.compartiendo.estado = null; },
+  nueva_bloqueada() { casos.nueva(); vista.compartiendo.acceso = 'bloqueada'; },
   conectando() { vista.viendo = { direccion: '192.0.2.10:7420', nombre: 'Portátil del salón', emparejando: false, falta_codigo: false, equipo: null, estado: null }; },
   escribir() { vista.viendo = { direccion: '192.0.2.10:7420', emparejando: true, falta_codigo: true, equipo: null, estado: null }; },
   activo() {

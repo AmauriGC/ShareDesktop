@@ -69,7 +69,10 @@ Con la aplicación, se hace desde Inicio. Por terminal, con los dos en la misma 
 sharedesktop-host --red --emparejar --pantalla 1
 ```
 
-En Ubuntu es `--pantalla elegir`: la pantalla se marca en el diálogo del sistema. Con `--recordar-permiso` no vuelve a preguntar.
+En Ubuntu hay dos formas, y las dos piden permiso en el diálogo del sistema. Con `--recordar-permiso` no vuelven a preguntar:
+
+- `--pantalla elegir` copia la pantalla que marques ahí.
+- `--pantalla nueva` añade una del tamaño de la del receptor. Aparece cuando se conecta y se quita al terminar el host. Para probar otros tamaños, `sharedesktop-receiver --medida 1366x768`.
 
 Muestra un código y el comando exacto para el receptor, que será como este:
 

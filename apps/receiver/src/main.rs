@@ -13,6 +13,7 @@ const USAGE: &str = "Uso: sharedesktop-receiver [OPCIONES]
   --pantalla-completa   el video ocupa toda la pantalla; se cambia con F11
   --control             lo maneja otro programa: eventos y órdenes en JSON
   --sin-ventana         recibe y mide sin mostrar el video
+  --medida ANCHOxALTO   dice que la pantalla de este equipo mide eso; para pruebas
   --listar-equipos      muestra los equipos emparejados y termina
   --olvidar HUELLA      olvida un equipo y termina";
 
@@ -23,6 +24,7 @@ struct Args {
     duration: Option<Duration>,
     headless: bool,
     fullscreen: bool,
+    screen: Option<(u16, u16)>,
     control: bool,
 }
 
@@ -122,6 +124,7 @@ fn execute(args: &Args, reporter: &Reporter) -> Result<String, Box<dyn Error>> {
             let options = Options {
                 duration: args.duration,
                 fullscreen: args.fullscreen,
+                screen: args.screen,
                 reporter: reporter.clone(),
                 controls,
             };
@@ -175,6 +178,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         duration: None,
         headless: false,
         fullscreen: false,
+        screen: None,
         control: false,
     };
     while let Some(flag) = args.next() {
@@ -194,6 +198,14 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--conectar" => {
                 let address = args.next().ok_or("--conectar necesita una dirección")?;
                 parsed.host = parse_address(&address)?;
+                continue;
+            }
+            "--medida" => {
+                let size = args.next().and_then(|value| {
+                    let (width, height) = value.split_once('x')?;
+                    Some((width.parse().ok()?, height.parse().ok()?))
+                });
+                parsed.screen = Some(size.ok_or("--medida necesita un valor como 1920x1080")?);
                 continue;
             }
             "--segundos" => {
@@ -244,6 +256,8 @@ mod tests {
                 "--segundos",
                 "60",
                 "--sin-ventana",
+                "--medida",
+                "1280x800",
                 "--conectar",
                 "192.168.0.10"
             ]),
@@ -253,6 +267,7 @@ mod tests {
                 duration: Some(Duration::from_secs(60)),
                 headless: true,
                 fullscreen: false,
+                screen: Some((1280, 800)),
                 control: false
             })
         );
@@ -268,6 +283,9 @@ mod tests {
             &["--segundos", "x"],
             &["--segundos", "5", "6"],
             &["--conectar"],
+            &["--medida"],
+            &["--medida", "1280"],
+            &["--medida", "99999x1"],
             &["--conectar", "8.8.8.8"],
             &["--olvidar"],
             &["--control", "--listar-equipos"],

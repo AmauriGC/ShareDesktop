@@ -8,7 +8,8 @@ pub struct Rect {
     pub height: usize,
 }
 
-/// Rectángulo más grande que cabe centrado y conserva la proporción.
+/// Rectángulo más grande que cabe centrado y conserva la proporción. Si solo sobra un píxel
+/// no se amplía: pasa con las pantallas de lados impares, que el video no admite.
 pub fn fit(image: (usize, usize), window: (usize, usize)) -> Rect {
     let (image_width, image_height) = image;
     let (window_width, window_height) = window;
@@ -20,11 +21,15 @@ pub fn fit(image: (usize, usize), window: (usize, usize)) -> Rect {
             height: 0,
         };
     }
-    let (width, height) = if window_width * image_height <= window_height * image_width {
-        (window_width, window_width * image_height / image_width)
-    } else {
-        (window_height * image_width / image_height, window_height)
-    };
+    let is_odd_pixel = |image: usize, window: usize| (image..=image + 1).contains(&window);
+    let (width, height) =
+        if is_odd_pixel(image_width, window_width) && is_odd_pixel(image_height, window_height) {
+            image
+        } else if window_width * image_height <= window_height * image_width {
+            (window_width, window_width * image_height / image_width)
+        } else {
+            (window_height * image_width / image_height, window_height)
+        };
     Rect {
         x: (window_width - width) / 2,
         y: (window_height - height) / 2,
@@ -319,6 +324,35 @@ mod tests {
             row_to_rgb(&[luma, luma], &[128], &[128], &mut expected);
             assert_eq!(*pixel, expected[0]);
         }
+    }
+
+    /// Una pantalla nueva del host mide lo que esta, menos el píxel de los lados impares.
+    #[test]
+    fn a_pantalla_completa_las_lineas_de_un_pixel_siguen_enteras() {
+        let (width, height) = (1366, 768);
+        let mut frame = I420Frame::new(width, height).unwrap();
+        for (i, luma) in frame.planes_mut().y.iter_mut().enumerate() {
+            *luma = if i % width % 2 == 0 { 16 } else { 235 };
+        }
+        frame.planes_mut().u.fill(128);
+        frame.planes_mut().v.fill(128);
+        for window in [(1366, 768), (1367, 768), (1366, 769), (1367, 769)] {
+            let mut out = vec![7; window.0 * window.1];
+            Scaler::default().render(&frame, &mut out, window);
+            for line in out.chunks(window.0).take(height) {
+                for (x, &pixel) in line.iter().take(width).enumerate() {
+                    let gray = (pixel & 0xff) as u8;
+                    assert!(
+                        if x % 2 == 0 { gray < 4 } else { gray > 251 },
+                        "{window:?} {x}: {gray}"
+                    );
+                }
+                assert!(line[width..].iter().all(|&pixel| pixel == 0));
+            }
+            assert!(out[height * window.0..].iter().all(|&pixel| pixel == 0));
+        }
+        // Con dos píxeles de más ya se amplía.
+        assert_eq!(fit((1366, 768), (1368, 770)).width, 1368);
     }
 
     #[test]

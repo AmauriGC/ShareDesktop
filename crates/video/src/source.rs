@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{I420Frame, VideoError, check_size};
+use crate::{I420Frame, MAX_HEIGHT, MAX_WIDTH, MIN_SIDE, VideoError, check_size};
 
 /// Lo que se puede compartir de un escritorio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub enum Wanted {
     Screen(u32),
     /// La principal o, donde elige la persona, la que marque en el diálogo del sistema.
     Chosen,
+    /// Una nueva. Aparece con el primer receptor, del tamaño que diga `fit`.
+    New,
 }
 
 /// Lo que ofrece cada sistema para capturar la pantalla.
@@ -42,6 +44,10 @@ pub trait FrameSource {
     /// Tamaño del video, ya recortado a lados pares.
     fn size(&self) -> (usize, usize);
 
+    /// Lo que mide la pantalla del receptor que se acaba de conectar. Una pantalla nueva se
+    /// crea o cambia a ese tamaño; las demás no lo usan.
+    fn fit(&mut self, _screen: (usize, usize)) {}
+
     /// Espera como máximo `timeout` a que haya una imagen nueva y la guarda.
     ///
     /// Si se acumularon varias, usa la más nueva. `tick` es el turno del host;
@@ -58,7 +64,8 @@ pub trait FrameSource {
     /// Olvida la última imagen. La próxima llega completa, como `Captured::New`.
     fn discard(&mut self);
 
-    /// Si el sistema terminó la captura, por qué. Se consulta mientras no hay receptor.
+    /// Si el sistema terminó la captura, por qué. Se consulta seguido mientras no hay
+    /// receptor, y ahí una pantalla nueva que se perdió al bloquear se vuelve a crear.
     fn ended(&mut self) -> Option<SourceError> {
         None
     }
@@ -168,6 +175,21 @@ pub fn video_size(width: usize, height: usize) -> Result<(usize, usize), VideoEr
     Ok((width, height))
 }
 
+/// El tamaño de video más parecido al de una pantalla. Solo es más pequeño si los lados son
+/// impares o no cabe en el límite, y entonces conserva la proporción.
+pub fn closest_size((width, height): (usize, usize)) -> (usize, usize) {
+    let (width, height) = (width.max(1), height.max(1));
+    let (fit_width, fit_height) = if width <= MAX_WIDTH && height <= MAX_HEIGHT {
+        (width, height)
+    } else if width * MAX_HEIGHT > height * MAX_WIDTH {
+        (MAX_WIDTH, height * MAX_WIDTH / width)
+    } else {
+        (width * MAX_HEIGHT / height, MAX_HEIGHT)
+    };
+    let side = |side: usize| side.max(MIN_SIDE) / 2 * 2;
+    (side(fit_width), side(fit_height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +201,23 @@ mod tests {
         assert_eq!(video_size(3841, 2161), Ok((3840, 2160)));
         assert!(video_size(5120, 1440).is_err());
         assert!(video_size(0, 0).is_err());
+    }
+
+    #[test]
+    fn el_tamano_mas_parecido_siempre_se_puede_enviar() {
+        for (screen, expected) in [
+            ((1920, 1080), (1920, 1080)),
+            ((1367, 769), (1366, 768)),
+            ((1080, 1920), (1080, 1920)),
+            ((5120, 1440), (3840, 1080)),
+            ((2160, 3840), (1214, 2160)),
+            ((0, 0), (64, 64)),
+            ((65535, 1), (3840, 64)),
+            ((65535, 65535), (2160, 2160)),
+        ] {
+            let size = closest_size(screen);
+            assert_eq!(size, expected, "{screen:?}");
+            assert!(check_size(size.0, size.1).is_ok());
+        }
     }
 }

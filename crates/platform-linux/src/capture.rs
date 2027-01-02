@@ -28,8 +28,7 @@ impl LinuxCapture {
 
 impl ScreenCapture for LinuxCapture {
     fn kinds(&self) -> Result<Vec<Kind>, SourceError> {
-        let can_copy = portal::can_copy().map_err(SourceError::Failed)?;
-        Ok(can_copy.then_some(Kind::Copy).into_iter().collect())
+        portal::kinds().map_err(SourceError::Failed)
     }
 
     fn screens(&self) -> Result<Option<Vec<Screen>>, SourceError> {
@@ -37,11 +36,15 @@ impl ScreenCapture for LinuxCapture {
     }
 
     fn open(&mut self, wanted: Wanted) -> Result<Box<dyn FrameSource>, SourceError> {
-        if wanted != Wanted::Chosen {
-            return Err(SourceError::Failed(
-                "en este sistema la pantalla se elige en su diálogo".into(),
-            ));
-        }
+        let kind = match wanted {
+            Wanted::Chosen => Kind::Copy,
+            Wanted::New => Kind::Extend,
+            Wanted::Screen(_) => {
+                return Err(SourceError::Failed(
+                    "en este sistema la pantalla se elige en su diálogo".into(),
+                ));
+            }
+        };
         let shared = Arc::new(Shared::default());
         // Antes de pedir permiso: si no se puede saber, no se comparte.
         let lock = lock::watch(shared.clone()).map_err(|reason| {
@@ -49,11 +52,11 @@ impl ScreenCapture for LinuxCapture {
                 "no se puede saber si la sesión está bloqueada: {reason}"
             ))
         })?;
-        let portal = Portal::open(shared.clone(), self.remember.take())?;
-        Ok(Box::new(PortalSource::open(
-            shared,
-            Box::new(portal),
-            Some(lock),
-        )?))
+        let portal = Portal::open(kind, shared.clone(), self.remember.take())?;
+        let (connect, lock) = (Box::new(portal), Some(lock));
+        Ok(Box::new(match kind {
+            Kind::Copy => PortalSource::open(shared, connect, lock)?,
+            Kind::Extend => PortalSource::new_screen(shared, connect, lock)?,
+        }))
     }
 }

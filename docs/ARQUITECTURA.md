@@ -110,6 +110,8 @@ Todas las conexiones, también en `127.0.0.1`, van por TLS 1.3 entre equipos emp
   - El bloqueo se sabe por dos avisos: `LockedHint` de logind, que GNOME cambia al cortar, y `org.gnome.ScreenSaver`, que llega al final de la animación y a veces no llega. Basta uno para ocultar. Si alguno no se puede consultar, no se comparte.
   - Si fue un bloqueo, el receptor sigue conectado en negro y la captura se pide otra vez al desbloquear, con un permiso que solo vive en memoria si no se eligió recordarlo. Si se retiró el permiso, termina y no se reabre.
   - Al copiar, el cursor ya viene dibujado en la imagen. Aparte, GNOME 50 avisa de él sin parar y con dos pantallas puede no llegar ninguna imagen.
+  - **Pantalla nueva**: mide lo que la pantalla del receptor, que la dice en `Hello` antes de abrir su ventana, así que a pantalla completa no se escala. Los lados impares pierden un píxel, porque I420 los exige pares. GNOME la crea al abrir la primera captura y la mantiene con la captura cerrada, hasta que termina el permiso. Al bloquear la quita: al desbloquear se crea otra vez, aunque no haya receptor.
+  - En la pantalla nueva el cursor llega aparte y lo dibuja el host: incluido en la imagen, mover solo el ratón no la actualiza.
   - Solo memoria compartida, sin DMA-BUF. Al copiar llegan de 40 a 44 imágenes por segundo de 60: se acepta por ahora ([tarea 007](tareas/007-plan.md)).
   - El fin del permiso se nota por dos vías: el portal cierra la sesión o el nodo de PipeWire desaparece.
 
