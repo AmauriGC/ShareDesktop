@@ -180,6 +180,8 @@ pub struct Row {
     shape: Shape,
     rate: Rate,
     negotiated: String,
+    /// Con el cursor incluido no se informan posiciones.
+    metadata: bool,
     step: &'static str,
     images: f64,
     notices: f64,
@@ -439,6 +441,7 @@ fn rows(case: Case, record: &Record, results: &[Done]) -> Vec<Row> {
                 shape: case.shape,
                 rate: case.rate,
                 negotiated: negotiated.clone(),
+                metadata: case.metadata,
                 step: done.name,
                 images: per_second(done.tally.images),
                 notices: per_second(done.tally.empty),
@@ -479,7 +482,7 @@ pub fn comparison(rows: &[Row]) -> String {
             row.notices,
             row.pause.as_millis(),
             row.positions,
-            if row.step == "con ratón" && row.positions < 50 {
+            if row.metadata && row.step == "con ratón" && row.positions < 50 {
                 "  <- el ratón casi no se movió: repetir"
             } else {
                 ""

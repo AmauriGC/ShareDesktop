@@ -8,7 +8,7 @@ Leí el código de Mutter 50.1, la versión de la laptop, y la documentación de
 
 | Hallazgo | Consecuencia |
 |---|---|
-| **Cursor**: en una pantalla virtual con el cursor incluido (modo 2), Mutter no pide un cuadro al mover el ratón. Con el cursor aparte (modo 4), sí. Al copiar una pantalla, los dos modos lo hacen | Explica el informe de Ubuntu 26.04. Se usa el **modo 4** en las dos formas y el host dibuja el cursor, como en Windows. No hace falta `MUTTER_DEBUG_DISABLE_HW_CURSORS` |
+| **Cursor**: en una pantalla virtual con el cursor incluido (modo 2), Mutter no pide un cuadro al mover el ratón. Con el cursor aparte (modo 4), sí. Al copiar una pantalla, los dos modos lo hacen | Explica el informe de Ubuntu 26.04. Se usa el **modo 4** en la pantalla nueva y el host dibuja el cursor, como en Windows. Al copiar, el **modo 2**: ver [Avisos de cursor sin ratón](#avisos-de-cursor-sin-ratón). No hace falta `MUTTER_DEBUG_DISABLE_HW_CURSORS` |
 | **Tamaño**: el portal no tiene ninguna opción para elegirlo. Mutter crea la pantalla con el tamaño y la frecuencia que se negocian con PipeWire, y la cambia si se renegocian | Se pide un tamaño fijo, no un rango. Con un rango, GNOME podría usar otro |
 | **`Hello` no lleva el tamaño de la pantalla receptora**: siempre dice 1920x1080 a 60 Hz (`apps/receiver/src/session.rs`) | Hay que corregirlo en la B. No cambia el protocolo |
 | **Retirar el permiso** desde la barra de GNOME puede no avisar por el portal ([informe](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/issues/64)) | Se vigilan dos señales: `Session::Closed` y el estado del flujo de PipeWire |
@@ -118,7 +118,7 @@ Una rama y un PR por parte: `feat/host-ubuntu` para la A y `feat/pantalla-ubuntu
 | 1 | ¿Se trabaja con Claude Code en la laptop Ubuntu? | **Sí**. Sin ella, cada fallo cuesta una vuelta de compilar, enviar y probar |
 | 2 | Para compilar ahí hay que instalar `libpipewire-0.3-dev`, `libclang-dev` y `pkg-config`, además de lo que pide `CONTRIBUTING.md` | Lo decide y lo instala el usuario |
 | 3 | ¿Está bien que la pantalla nueva siga ahí si el receptor se desconecta? | Sí, hasta detener |
-| 4 | ¿Cursor siempre aparte (modo 4)? | Sí. Si el portal no lo ofrece, incluido (modo 2) solo al copiar |
+| 4 | ¿Cursor siempre aparte (modo 4)? | Sí. Cambiado después: al copiar, incluido (modo 2) |
 
 ## Ronda 2
 
@@ -269,7 +269,7 @@ Con GNOME 50.1 aislado, su portal, su diálogo y su pantalla de bloqueo, y el re
 
 Desbloquear en menos de 0,85 s puede dejar a GNOME diciendo que sigue bloqueado. Entonces sigue el negro hasta que haya actividad.
 
-**Falta repetirlo en la sesión real del usuario.**
+**Comprobado por el usuario en su sesión real** con la Prueba 13 y Windows conectado: al bloquear queda en negro sin cerrarse y la imagen vuelve sola al desbloquear. Al retirar el permiso desde el icono de GNOME se detiene, lo explica y no se reabre. No midió los milisegundos del negro.
 
 ## Avisos de cursor sin ratón
 
@@ -287,7 +287,25 @@ Con dos pantallas, en el GNOME aislado y una prueba de cada opción:
 | Reabrir el flujo de PipeWire | No |
 | Cursor incluido en la imagen (modo 2) | Sí, unas 49 por segundo y 5 descartadas |
 
-- Con una sola pantalla no se ha visto el fallo.
-- **Podría explicar los 40 a 44 por segundo de la COMPARACIÓN.** No está comprobado en la sesión real.
-- No se ha cambiado el modo: el 4 es el aprobado. Con el 2, mover el ratón obliga a codificar otra imagen.
-- **Propuesta**: medir el modo 2 en la laptop antes de decidir.
+Con una sola pantalla no se ha visto el fallo.
+
+### Medido en la sesión real
+
+Por el usuario, al copiar a 1920x1080 con una animación a 60. Imágenes por segundo, con el ratón quieto / en marcha. La pausa máxima habitual fue de 37 ms.
+
+| Límite pedido | Modo 4 | Modo 2 |
+|---|---|---|
+| 60/1 | 40,4 / 40,7 | 39,8 / 41,4 |
+| 120/1 | 42,1 / 38,8 | 40,4 / 39,1 |
+| Sin límite | 39,4 / 39,1 | 40,6 / 41,2 |
+
+**Los avisos de cursor no explican los 40**: los dos modos dan lo mismo.
+
+### Decisión del planificador
+
+- **Copiar pasa al modo 2**, por el fallo con dos pantallas. La pantalla nueva sigue en el 4. Mover el ratón obliga a codificar otra imagen.
+- **Parte C**: 40 es 2/3 de 60. Antes de suponer que es la lectura de la GPU, revisar si el limitador de Mutter descarta cuadros por llegar antes de tiempo.
+
+### Repetición con el modo 2
+
+GNOME 50.1 aislado con dos pantallas, de 1920x1080 y 1280x720: 12 arranques en tres sesiones, 6 en cada pantalla, y **los 12 recibieron imagen al momento**. También bloquear, elegir la otra pantalla y reconectar, que antes salía en negro.

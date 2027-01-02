@@ -138,7 +138,7 @@ pub fn can_copy() -> Result<bool, String> {
             let sources = portal.available_source_types().await;
             let cursors = portal.available_cursor_modes().await;
             sources.is_ok_and(|sources| sources.contains(SourceType::MONITOR))
-                && cursors.is_ok_and(|cursors| cursors.contains(CursorMode::METADATA))
+                && cursors.is_ok_and(|cursors| cursors.contains(CursorMode::EMBEDDED))
                 && lock::is_known().await
         })
         .await
@@ -218,8 +218,9 @@ impl Desktop for PortalDesktop {
     async fn open(&mut self, token: Option<&str>) -> Result<Option<String>, SourceError> {
         let options = SelectSourcesOptions::default()
             .set_sources(SourceType::MONITOR)
-            // Aparte de la imagen, para que mover solo el ratón también llegue.
-            .set_cursor_mode(CursorMode::METADATA)
+            // Dentro de la imagen. Aparte, GNOME 50 avisa del cursor sin parar aunque no se
+            // mueva, y cada aviso puede quitarle el turno a una imagen.
+            .set_cursor_mode(CursorMode::EMBEDDED)
             .set_multiple(false)
             .set_restore_token(token)
             .set_persist_mode(self.persist);
