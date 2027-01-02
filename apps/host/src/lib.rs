@@ -258,8 +258,10 @@ fn serve_session(
         image: None,
         unavailable: false,
     };
+    let screen = visitor.hello.mode;
+    source.fit((screen.width.into(), screen.height.into()));
     let limit_mhz = visitor.hello.mode.refresh_mhz.min(MAX_REFRESH_MHZ);
-    // El host decide la resolución y respeta la frecuencia del receptor.
+    // El host decide la resolución, salvo en una pantalla nueva, y respeta la frecuencia.
     let mode = match prepare(source)
         .map_err(|error| short(&error))
         .and_then(|ready| {

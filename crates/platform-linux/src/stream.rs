@@ -41,13 +41,18 @@ pub struct Capture {
 }
 
 impl Capture {
-    pub fn start(remote: Remote, shared: Arc<Shared>) -> Result<Self, String> {
+    /// `new_screen` es el tamaño de la pantalla que hay que crear, si no existe ya.
+    pub fn start(
+        remote: Remote,
+        shared: Arc<Shared>,
+        new_screen: Option<(u32, u32)>,
+    ) -> Result<Self, String> {
         let session = shared.session();
         let (stop, stopped) = channel::channel();
         let thread = std::thread::Builder::new()
             .name("captura".into())
             .spawn(move || {
-                if let Err(error) = run(remote, session, &shared, stopped) {
+                if let Err(error) = run(remote, session, &shared, new_screen, stopped) {
                     shared.cut(session, format!("PipeWire falló: {error}"));
                 }
             })
@@ -88,6 +93,7 @@ fn run(
     remote: Remote,
     session: u64,
     shared: &Arc<Shared>,
+    new_screen: Option<(u32, u32)>,
     stopped: channel::Receiver<()>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Remote { connection, node } = remote;
@@ -160,7 +166,7 @@ fn run(
         .process(|stream, receiver| receive(stream, receiver))
         .register()?;
 
-    let offer = format::offer()?;
+    let offer = format::offer(new_screen)?;
     let mut params = [Pod::from_bytes(&offer).ok_or("formato mal construido")?];
     stream.connect(
         Direction::Input,

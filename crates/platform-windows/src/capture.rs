@@ -51,6 +51,10 @@ impl ScreenCapture for WindowsCapture {
                 // La principal empieza siempre en el origen.
                 (output.position(), output.size().0 > 0) == ((0, 0), true)
             }),
+            Wanted::New => {
+                let reason = "aquí todavía no se puede añadir una pantalla nueva";
+                return Err(SourceError::Failed(reason.into()));
+            }
         };
         let (_, output) =
             output.ok_or_else(|| SourceError::Failed("no existe esa pantalla".into()))?;

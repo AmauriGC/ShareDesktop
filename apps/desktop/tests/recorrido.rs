@@ -13,6 +13,7 @@ use std::{
 
 use serde_json::{Value, json};
 use sharedesktop::{App, Offer, Places, Screen};
+use sharedesktop_security::Capture;
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -46,6 +47,7 @@ fn open(dir: &Path) -> App {
     let screens = || {
         Ok(Offer {
             can_copy: true,
+            can_extend: false,
             screens: Some(vec![Screen {
                 number: 1,
                 name: "Pantalla".into(),
@@ -296,30 +298,34 @@ fn el_permiso_de_captura_solo_se_recuerda_si_se_pide_y_se_olvida_al_apagarlo() {
     let permission = |app: &App| app.view()["permiso"].clone();
     assert_eq!(
         permission(&app),
-        json!({"recordar": false, "guardado": false})
+        json!({"recordar": false, "guardado": false, "guardado_nueva": false})
     );
     ask(
         &mut app,
         json!({"pide": "recordar_permiso", "activa": true}),
     )
     .unwrap();
-    store.save_capture_permission("secreto").unwrap();
+    store
+        .save_capture_permission(Capture::Copy, "secreto")
+        .unwrap();
     assert_eq!(
         permission(&app),
-        json!({"recordar": true, "guardado": true})
+        json!({"recordar": true, "guardado": true, "guardado_nueva": false})
     );
     // La página solo sabe que existe.
     assert!(!app.view().to_string().contains("secreto"));
     ask(&mut app, json!({"pide": "olvidar_permiso"})).unwrap();
     assert_eq!(
         permission(&app),
-        json!({"recordar": true, "guardado": false})
+        json!({"recordar": true, "guardado": false, "guardado_nueva": false})
     );
-    store.save_capture_permission("secreto").unwrap();
+    store
+        .save_capture_permission(Capture::Copy, "secreto")
+        .unwrap();
     ask(
         &mut app,
         json!({"pide": "recordar_permiso", "activa": false}),
     )
     .unwrap();
-    assert!(!store.has_capture_permission());
+    assert!(!store.has_capture_permission(Capture::Copy));
 }

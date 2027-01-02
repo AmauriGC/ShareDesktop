@@ -112,11 +112,19 @@ function avisos() {
   const lista = [];
   const c = v.compartiendo;
   if (c) {
-    const conQuien = c.equipo ? ` ${c.equipo.nombre} sigue conectado y ve negro` : '';
-    const texto = c.preguntando ? 'Elige la pantalla en el diálogo del sistema. Todavía no se comparte nada'
+    const conQuien = c.equipo ? ` ${c.equipo.nombre} sigue conectado y ve negro${c.nueva && c.acceso === 'bloqueada' ? '.' : ''}` : '';
+    const medida = c.pantalla && `${c.pantalla.ancho} x ${c.pantalla.alto}`;
+    // Una pantalla nueva sigue en el escritorio aunque nadie la vea: se dice siempre.
+    const nueva = c.nueva && (c.preguntando ? 'Acepta la pantalla nueva en el diálogo del sistema. Todavía no se comparte nada'
+      : c.acceso === 'bloqueada' ? `Sesión bloqueada.${conQuien}${c.pantalla ? ' La pantalla nueva vuelve al desbloquear' : conQuien ? '' : ' No se comparte nada'}`
+      : c.acceso === 'preguntando' ? `El sistema pide permiso otra vez para la pantalla nueva.${conQuien}`
+      : c.equipo ? `Pantalla nueva de ${medida} en ${c.equipo.nombre}`
+      : c.pantalla ? `La pantalla nueva de ${medida} sigue en tu escritorio, sin nadie conectado. Se quita al detener`
+      : c.codigo ? 'Esperando a emparejar. La pantalla nueva aparecerá al conectarse' : 'La pantalla nueva aparecerá cuando se conecte un equipo');
+    const texto = nueva || (c.preguntando ? 'Elige la pantalla en el diálogo del sistema. Todavía no se comparte nada'
       : c.acceso === 'bloqueada' ? `Sesión bloqueada.${conQuien || ' No se comparte nada'}`
       : c.acceso === 'preguntando' ? `El sistema pide elegir la pantalla otra vez: quizá la anterior ya no está.${conQuien}`
-      : c.equipo ? `Compartiendo ${c.que} con ${c.equipo.nombre}` : c.codigo ? `Esperando a emparejar para compartir ${c.que}` : `Compartiendo ${c.que}. Todavía no hay nadie conectado`;
+      : c.equipo ? `Compartiendo ${c.que} con ${c.equipo.nombre}` : c.codigo ? `Esperando a emparejar para compartir ${c.que}` : `Compartiendo ${c.que}. Todavía no hay nadie conectado`);
     lista.push(h('div', { clase: 'aviso marcha', 'data-clave': 'compartir' }, icono('export'), h('span', null, h('strong', null, texto)),
       boton('Detener', 'stop', () => pedir({ pide: 'detener_compartir' }))));
   }
@@ -162,7 +170,7 @@ function mensajes() {
 function inicio() {
   const abrir = (panel) => () => poner({ panel: ui.panel === panel ? null : panel });
   const compartir = [['rect', { x: 3, y: 3, width: 84, height: 54, rx: 6, class: 'lleno' }], ['path', { d: 'M29 74h32' }], ['rect', { x: 98, y: 16, width: 49, height: 41, rx: 6, 'stroke-dasharray': '8 6' }]];
-  const [nombre, nota, ocupado] = v.comparte_escritorio ? ['Compartir mi escritorio', 'Otro equipo muestra una pantalla de este', 'Ya se está compartiendo']
+  const [nombre, nota, ocupado] = v.comparte_escritorio ? ['Compartir mi escritorio', v.pantalla_nueva ? 'Copia una pantalla o añade una nueva en otro equipo' : 'Otro equipo muestra una pantalla de este', 'Ya se está compartiendo']
     : ['Probar la conexión', 'Envía una imagen de prueba. Compartir el escritorio necesita GNOME con Wayland', 'Ya se está enviando la imagen de prueba'];
   const usar = [['rect', { x: 60, y: 3, width: 87, height: 56, rx: 6 }], ['path', { d: 'M88 76h32M3 31h40M30 18l14 13-14 13' }]];
   return [
@@ -208,18 +216,22 @@ function escribirCodigo(o) {
 function panelCompartir() {
   const pantallas = v.pantallas.map((p) => [p.numero, `Pantalla ${p.numero}`, 'laptop']);
   if (v.elige_sistema) pantallas.push(['elegir', 'Copiar una pantalla', 'copy']);
+  if (v.pantalla_nueva) pantallas.push(['nueva', 'Pantalla nueva', 'extend']);
   pantallas.push(['prueba', 'Imagen de prueba', 'image']);
   const elegida = pantallas.some(([n]) => n === ui.pantalla) ? ui.pantalla : pantallas[0][0];
   const conocidos = v.equipos.filter((e) => e.puede_verme).length;
   const empezar = (emparejar) => () => pedir({ pide: 'compartir', pantalla: elegida === 'prueba' ? null : elegida, red: ui.red, emparejar });
-  const notaPantalla = elegida === 'elegir' ? (v.permiso.recordar && v.permiso.guardado ? 'Se usará la que elegiste la última vez, sin preguntar.' : 'Al empezar, el sistema te pregunta cuál. El otro equipo verá todo lo que aparezca en ella.')
-    : !v.pantallas.length && !v.elige_sistema ? 'No se encontró ninguna pantalla. La imagen de prueba sirve para probar la conexión.'
+  const pide = elegida === 'elegir' || elegida === 'nueva';
+  const guardado = elegida === 'nueva' ? v.permiso.guardado_nueva : v.permiso.guardado;
+  const notaPantalla = elegida === 'nueva' ? 'Añade a tu escritorio una pantalla más, vacía y del tamaño de la del otro equipo, que solo se ve en él. Arrastra ventanas hasta ella. Aparece al conectarse y se quita al detener.'
+    : elegida === 'elegir' ? `El otro equipo muestra lo mismo que una pantalla de este. ${v.permiso.recordar && guardado ? 'Se usará la que elegiste la última vez, sin preguntar.' : 'Al empezar, el sistema te pregunta cuál, y se verá todo lo que aparezca en ella.'}`
+    : !v.pantallas.length && !v.elige_sistema && !v.pantalla_nueva ? 'No se encontró ninguna pantalla. La imagen de prueba sirve para probar la conexión.'
     : elegida === 'prueba' ? 'Sirve para probar la conexión sin enseñar tu escritorio.' : 'El otro equipo verá todo lo que aparezca en ella.';
   return h('section', { clase: 'caja', id: 'panel-compartir', 'aria-label': v.comparte_escritorio ? 'Compartir' : 'Probar la conexión' },
     v.comparte_escritorio && fila('screens', 'Qué se comparte', notaPantalla, grupo('Qué se comparte', pantallas, elegida, (pantalla) => poner({ pantalla }))),
-    elegida === 'elegir' && fila('lock', 'Recordar la pantalla elegida', 'La próxima vez se comparte la misma sin preguntar. Al apagarlo se olvida.',
+    pide && fila('lock', elegida === 'nueva' ? 'Recordar el permiso' : 'Recordar la pantalla elegida', `La próxima vez se ${elegida === 'nueva' ? 'añade' : 'comparte la misma'} sin preguntar. Al apagarlo se olvida.`,
       h('div', { clase: 'seg', estilo: { 'align-items': 'center' } },
-        v.permiso.guardado && boton('Olvidar', 'trash', () => pedir({ pide: 'olvidar_permiso' }), { 'aria-label': 'Olvidar la pantalla elegida' }),
+        guardado && boton('Olvidar', 'trash', () => pedir({ pide: 'olvidar_permiso' }), { 'aria-label': 'Olvidar los permisos para compartir' }),
         interruptor('recordar', v.permiso.recordar, (activa) => pedir({ pide: 'recordar_permiso', activa }))), 'recordar'),
     fila('wifi', 'Quién puede conectarse', ui.red ? 'Los equipos emparejados que estén en tu red.' : 'Solo programas de este mismo equipo. Para hacer pruebas.',
       grupo('Quién puede conectarse', [[true, 'Mi red', 'wifi'], [false, 'Solo este equipo', 'laptop']], ui.red, (red) => poner({ red }))),
@@ -259,7 +271,7 @@ function pantallas() {
   const no = { disabled: true };
   return [
     h('div', { clase: 'cabecera' }, titulo('screens', 'Pantallas'), grupo('Modo', [['extender', 'Extender', 'extend'], ['duplicar', 'Duplicar', 'copy'], ['otra', 'Solo la otra', 'pc']], 'duplicar', () => {}, no)),
-    h('div', { clase: 'aviso', role: 'note' }, icono('lock'), h('span', null, h('strong', null, `${f.motivo}.`), v.comparte_escritorio ? ' Por ahora el otro equipo muestra una copia de la pantalla que elijas al compartir.' : ' Compartir el escritorio necesita GNOME con Wayland.')),
+    h('div', { clase: 'aviso', role: 'note' }, icono('lock'), h('span', null, h('strong', null, `${f.motivo}.`), v.pantalla_nueva ? ' Al compartir puedes copiar una pantalla o añadir una nueva.' : v.comparte_escritorio ? ' Por ahora el otro equipo muestra una copia de la pantalla que elijas al compartir.' : ' Compartir el escritorio necesita GNOME con Wayland.')),
     h('p', null, v.elige_sistema ? 'Para mover las pantallas, usa los ajustes de tu sistema.' : 'Así están ahora las pantallas de este equipo. Para moverlas, usa los ajustes de tu sistema.'),
     mesa(),
     tarjeta(null,
@@ -579,6 +591,7 @@ invoke('conectar', { canal }).then((primero) => {
   v = primero;
   if (v.pantallas.length) ui.pantalla = v.pantallas[0].numero;
   else if (v.elige_sistema) ui.pantalla = 'elegir';
+  else if (v.pantalla_nueva) ui.pantalla = 'nueva';
   const seccion = location.hash.slice(1);
   if (PAGINAS[seccion]) ui.pagina = seccion;
   pintar();

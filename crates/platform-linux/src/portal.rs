@@ -17,7 +17,7 @@ use ashpd::{
     },
     zbus::{Connection, export::futures_core::Stream},
 };
-use sharedesktop_video::SourceError;
+use sharedesktop_video::{Kind, SourceError};
 use tokio::{
     runtime::Runtime,
     sync::{mpsc, oneshot},
@@ -51,8 +51,9 @@ pub struct Portal {
 }
 
 impl Portal {
-    /// Pide permiso para copiar una pantalla y espera la respuesta.
+    /// Pide permiso y espera la respuesta.
     pub fn open(
+        kind: Kind,
         shared: Arc<Shared>,
         remember: Option<Box<dyn Remember>>,
     ) -> Result<Self, SourceError> {
@@ -73,6 +74,7 @@ impl Portal {
                         Ok(connection) => {
                             let desktop = PortalDesktop {
                                 connection,
+                                kind,
                                 persist,
                                 session: None,
                             };
@@ -128,21 +130,40 @@ pub async fn within<F: Future>(limit: Duration, future: F) -> Result<F::Output, 
         .map_err(|_| format!("el sistema no respondió en {} s", limit.as_secs()))
 }
 
-/// Si aquí se puede copiar una pantalla. Solo consulta: no abre el diálogo.
-pub fn can_copy() -> Result<bool, String> {
+/// Lo que se puede compartir aquí. Solo consulta: no abre el diálogo.
+pub fn kinds() -> Result<Vec<Kind>, String> {
     runtime()?.block_on(async {
         within(QUERY, async {
             let Ok(portal) = Screencast::new().await else {
-                return false;
+                return Vec::new();
             };
-            let sources = portal.available_source_types().await;
-            let cursors = portal.available_cursor_modes().await;
-            sources.is_ok_and(|sources| sources.contains(SourceType::MONITOR))
-                && cursors.is_ok_and(|cursors| cursors.contains(CursorMode::EMBEDDED))
-                && lock::is_known().await
+            let (Ok(sources), Ok(cursors), true) = (
+                portal.available_source_types().await,
+                portal.available_cursor_modes().await,
+                lock::is_known().await,
+            ) else {
+                return Vec::new();
+            };
+            let mut kinds = vec![Kind::Copy, Kind::Extend];
+            kinds.retain(|&kind| {
+                let (source, cursor) = request(kind);
+                sources.contains(source) && cursors.contains(cursor)
+            });
+            kinds
         })
         .await
     })
+}
+
+/// Qué se le pide al portal para cada cosa.
+fn request(kind: Kind) -> (SourceType, CursorMode) {
+    match kind {
+        // Dentro de la imagen. Aparte, GNOME 50 avisa del cursor sin parar aunque no se
+        // mueva, y cada aviso puede quitarle el turno a una imagen.
+        Kind::Copy => (SourceType::MONITOR, CursorMode::EMBEDDED),
+        // Aparte. Dentro, mover solo el ratón no genera imágenes en una pantalla nueva.
+        Kind::Extend => (SourceType::VIRTUAL, CursorMode::METADATA),
+    }
 }
 
 async fn connect() -> Result<Connection, String> {
@@ -154,6 +175,7 @@ async fn connect() -> Result<Connection, String> {
 struct PortalDesktop {
     /// La misma siempre: el portal olvida el permiso temporal cuando se cierra.
     connection: Connection,
+    kind: Kind,
     persist: PersistMode,
     session: Option<Opened>,
 }
@@ -216,11 +238,10 @@ impl Desktop for PortalDesktop {
     type Remote = Remote;
 
     async fn open(&mut self, token: Option<&str>) -> Result<Option<String>, SourceError> {
+        let (source, cursor) = request(self.kind);
         let options = SelectSourcesOptions::default()
-            .set_sources(SourceType::MONITOR)
-            // Dentro de la imagen. Aparte, GNOME 50 avisa del cursor sin parar aunque no se
-            // mueva, y cada aviso puede quitarle el turno a una imagen.
-            .set_cursor_mode(CursorMode::EMBEDDED)
+            .set_sources(source)
+            .set_cursor_mode(cursor)
             .set_multiple(false)
             .set_restore_token(token)
             .set_persist_mode(self.persist);

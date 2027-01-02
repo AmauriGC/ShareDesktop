@@ -179,9 +179,7 @@ fn look() -> Result<Offer, String> {
     let Ok(capture) = screen_capture(None) else {
         return Ok(Offer::default());
     };
-    let can_copy = capture
-        .kinds()
-        .is_ok_and(|kinds| kinds.contains(&Kind::Copy));
+    let kinds = capture.kinds().unwrap_or_default();
     let screens = capture.screens().map_err(|error| error.to_string())?;
     let screen = |screen: sharedesktop_video::Screen| Screen {
         number: screen.number,
@@ -190,7 +188,8 @@ fn look() -> Result<Offer, String> {
         position: screen.position,
     };
     Ok(Offer {
-        can_copy,
+        can_copy: kinds.contains(&Kind::Copy),
+        can_extend: kinds.contains(&Kind::Extend),
         screens: screens.map(|screens| screens.into_iter().map(screen).collect()),
     })
 }

@@ -16,12 +16,30 @@ use crate::{
 const KEY_FILE: &str = "identidad.key";
 const PEERS_FILE: &str = "equipos.json";
 /// Lo que permite volver a capturar sin otro diálogo del sistema.
-const CAPTURE_FILE: &str = "permiso-pantalla";
+/// Un permiso para cada cosa: el de copiar no sirve para la pantalla nueva.
+const CAPTURE_FILES: [&str; 2] = ["permiso-pantalla", "permiso-pantalla-nueva"];
 /// Uno mayor no lo escribió este programa.
 const MAX_CAPTURE_BYTES: u64 = 4096;
 const LOCK_FILE: &str = "bloqueo";
 /// Mínimo de letras de una huella para olvidar un equipo.
 const MIN_PREFIX: usize = 8;
+
+/// Para qué es un permiso de captura.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capture {
+    Copy,
+    NewScreen,
+}
+
+impl Capture {
+    fn file(self) -> &'static str {
+        let [copy, new] = CAPTURE_FILES;
+        match self {
+            Self::Copy => copy,
+            Self::NewScreen => new,
+        }
+    }
+}
 
 /// Identidad y equipos conocidos, guardados en una carpeta del usuario.
 ///
@@ -150,9 +168,12 @@ impl Store {
     }
 
     /// Saca el permiso de captura guardado. Es de un solo uso: aquí deja de existir.
-    pub fn take_capture_permission(&self) -> Result<Option<Zeroizing<String>>, SecurityError> {
+    pub fn take_capture_permission(
+        &self,
+        what: Capture,
+    ) -> Result<Option<Zeroizing<String>>, SecurityError> {
         let _lock = lock(&self.dir)?;
-        let path = self.dir.join(CAPTURE_FILE);
+        let path = self.dir.join(what.file());
         let token = match fs::metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(failed(&path, error)),
@@ -169,23 +190,28 @@ impl Store {
         Ok(token.filter(|token| !token.is_empty()))
     }
 
-    pub fn save_capture_permission(&self, token: &str) -> Result<(), SecurityError> {
+    pub fn save_capture_permission(&self, what: Capture, token: &str) -> Result<(), SecurityError> {
         let _lock = lock(&self.dir)?;
-        write_private(&self.dir.join(CAPTURE_FILE), token.as_bytes())
+        write_private(&self.dir.join(what.file()), token.as_bytes())
     }
 
-    /// Olvida el permiso de captura, si había.
-    pub fn forget_capture_permission(&self) -> Result<(), SecurityError> {
+    /// Olvida los permisos de captura, si había.
+    pub fn forget_capture_permissions(&self) -> Result<(), SecurityError> {
         let _lock = lock(&self.dir)?;
-        let path = self.dir.join(CAPTURE_FILE);
-        match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(failed(&path, error)),
-            _ => Ok(()),
+        for name in CAPTURE_FILES {
+            let path = self.dir.join(name);
+            match fs::remove_file(&path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    return Err(failed(&path, error));
+                }
+                _ => {}
+            }
         }
+        Ok(())
     }
 
-    pub fn has_capture_permission(&self) -> bool {
-        self.dir.join(CAPTURE_FILE).exists()
+    pub fn has_capture_permission(&self, what: Capture) -> bool {
+        self.dir.join(what.file()).exists()
     }
 
     /// Texto para `--listar-equipos`.

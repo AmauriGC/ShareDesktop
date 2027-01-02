@@ -7,7 +7,7 @@ use std::{
 
 use sharedesktop_video::{
     Access, Captured, Compositor, FrameSource, I420Frame, Pointer, SourceError, Timing,
-    color::BgraView, video_size,
+    closest_size, color::BgraView, video_size,
 };
 
 use crate::{
@@ -22,26 +22,41 @@ const FIRST_IMAGE: Duration = Duration::from_secs(10);
 /// Lo mismo al reanudar, con un receptor esperando.
 const RESUME: Duration = Duration::from_secs(2);
 
+/// Una pantalla nueva mide esto hasta que se sabe cuánto mide la del receptor.
+const UNKNOWN_SIZE: (u32, u32) = (1920, 1080);
+
 /// Una captura en marcha. Solo importa que termina al soltarla.
 type Running = Box<dyn Any>;
 
 /// De dónde salen las capturas. Las pruebas ponen aquí otra.
 pub trait Connect {
-    fn connect(&self, shared: &Arc<Shared>) -> Result<Running, String>;
+    /// Con `new_screen`, la pantalla nueva se crea o cambia a ese tamaño.
+    fn connect(
+        &self,
+        shared: &Arc<Shared>,
+        new_screen: Option<(u32, u32)>,
+    ) -> Result<Running, String>;
 }
 
 impl Connect for Portal {
-    fn connect(&self, shared: &Arc<Shared>) -> Result<Running, String> {
-        let capture = Capture::start(self.remote()?, shared.clone())?;
+    fn connect(
+        &self,
+        shared: &Arc<Shared>,
+        new_screen: Option<(u32, u32)>,
+    ) -> Result<Running, String> {
+        let capture = Capture::start(self.remote()?, shared.clone(), new_screen)?;
         Ok(Box::new(capture))
     }
 }
 
-/// La pantalla elegida en el portal.
+/// La pantalla elegida en el portal, o una nueva.
 ///
 /// Solo recibe imágenes con un receptor conectado y la sesión desbloqueada: el resto del
 /// tiempo la captura está cerrada, aunque el permiso siga en vigor. Al volver a abrirla,
 /// GNOME entrega la pantalla completa. Quien conserva el permiso es `Keeper`.
+///
+/// Una pantalla nueva existe desde la primera captura y mientras siga el permiso, también
+/// con la captura cerrada. Al bloquear se pierde, y hay que crearla de nuevo.
 pub struct PortalSource {
     // Se sueltan en este orden: primero la captura y luego el permiso.
     capture: Option<Running>,
@@ -61,16 +76,39 @@ pub struct PortalSource {
     told_hidden: bool,
     /// Lo último que se contó a la persona.
     told_access: Access,
+    new_screen: Option<NewScreen>,
+}
+
+/// Lo propio de una pantalla que no existía.
+#[derive(Default)]
+struct NewScreen {
+    /// Ya se conectó alguien, así que existe o hay que volver a crearla.
+    is_wanted: bool,
+    /// Se está creando sin receptor. Hasta cuándo se espera, y cuántas imágenes iban.
+    creating: Option<(Instant, u64)>,
 }
 
 impl PortalSource {
+    /// Una pantalla que aparecerá con el primer receptor.
+    pub fn new_screen(
+        shared: Arc<Shared>,
+        connect: Box<dyn Connect>,
+        lock: Option<LockWatch>,
+    ) -> Result<Self, SourceError> {
+        let mut source = Self::with_size(shared, connect, lock, UNKNOWN_SIZE)?;
+        source.new_screen = Some(NewScreen::default());
+        Ok(source)
+    }
+
     /// Recibe una imagen para saber su tamaño y no la conserva.
     pub fn open(
         shared: Arc<Shared>,
         connect: Box<dyn Connect>,
         lock: Option<LockWatch>,
     ) -> Result<Self, SourceError> {
-        let capture = connect.connect(&shared).map_err(SourceError::Failed)?;
+        let capture = connect
+            .connect(&shared, None)
+            .map_err(SourceError::Failed)?;
         let deadline = Instant::now() + FIRST_IMAGE;
         let screen_size = match shared.take(deadline, (0, 0), true, false, &mut None) {
             News::Resized(size) => size,
@@ -85,6 +123,15 @@ impl PortalSource {
         };
         drop(capture);
         shared.forget_image();
+        Self::with_size(shared, connect, lock, screen_size)
+    }
+
+    fn with_size(
+        shared: Arc<Shared>,
+        connect: Box<dyn Connect>,
+        lock: Option<LockWatch>,
+        screen_size: (u32, u32),
+    ) -> Result<Self, SourceError> {
         let size = video_size(screen_size.0 as usize, screen_size.1 as usize)?;
         Ok(Self {
             capture: None,
@@ -99,7 +146,41 @@ impl PortalSource {
             screen: None,
             told_hidden: false,
             told_access: Access::Open,
+            new_screen: None,
         })
+    }
+
+    /// Abre la captura, y con ella la pantalla nueva si hace falta.
+    fn start(&mut self) {
+        let new_screen = self.new_screen.as_ref().map(|_| self.screen_size);
+        match self.connect.connect(&self.shared, new_screen) {
+            Ok(capture) => self.capture = Some(capture),
+            // También ocurre si se bloquea justo ahora. Lo averigua quien conserva el
+            // permiso.
+            Err(reason) => self.shared.cut(self.session, reason),
+        }
+    }
+
+    /// Sin receptor: si la pantalla nueva se perdió al bloquear, la crea otra vez y cierra
+    /// la captura en cuanto existe.
+    fn restore_screen(&mut self) {
+        let Some(screen) = &mut self.new_screen else {
+            return;
+        };
+        if let Some((limit, before)) = screen.creating {
+            if self.shared.delivered() > before || Instant::now() >= limit {
+                screen.creating = None;
+                self.discard();
+            }
+            return;
+        }
+        let session = self.shared.session();
+        if screen.is_wanted && self.session != session && self.shared.is_open() {
+            screen.creating = Some((Instant::now() + RESUME, self.shared.delivered()));
+            self.discard();
+            self.session = session;
+            self.start();
+        }
     }
 
     fn resize(&mut self, screen_size: (u32, u32)) -> Result<(), SourceError> {
@@ -155,6 +236,24 @@ impl FrameSource for PortalSource {
         self.size
     }
 
+    fn fit(&mut self, screen: (usize, usize)) {
+        let Some(new_screen) = &mut self.new_screen else {
+            return;
+        };
+        new_screen.is_wanted = true;
+        new_screen.creating = None;
+        let (width, height) = closest_size(screen);
+        let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height)) else {
+            return;
+        };
+        if (width, height) != self.screen_size {
+            // La siguiente captura la pide del tamaño nuevo.
+            self.discard();
+            // No falla: `closest_size` siempre da uno admitido.
+            let _ = self.resize((width, height));
+        }
+    }
+
     fn next(&mut self, _tick: u64, timeout: Duration) -> Result<Captured, SourceError> {
         let mut deadline = Instant::now() + timeout;
         if self.told_hidden {
@@ -174,12 +273,7 @@ impl FrameSource for PortalSource {
             self.session = session;
         }
         if self.capture.is_none() && self.shared.is_open() {
-            match self.connect.connect(&self.shared) {
-                Ok(capture) => self.capture = Some(capture),
-                // También ocurre si se bloquea justo ahora. Lo averigua quien conserva el
-                // permiso.
-                Err(reason) => self.shared.cut(session, reason),
-            }
+            self.start();
             deadline = deadline.max(Instant::now() + RESUME);
         }
         let need_image = self.screen.is_none();
@@ -219,6 +313,7 @@ impl FrameSource for PortalSource {
     }
 
     fn ended(&mut self) -> Option<SourceError> {
+        self.restore_screen();
         self.shared.ended().map(SourceError::Ended)
     }
 
@@ -237,7 +332,10 @@ impl FrameSource for PortalSource {
 #[cfg(test)]
 mod tests {
     use std::{
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
         thread,
     };
 
@@ -247,9 +345,13 @@ mod tests {
     const SIZE: (u32, u32) = (64, 64);
     const SOON: Duration = Duration::from_millis(200);
 
+    type NewSize = Option<(u32, u32)>;
+
     /// Como GNOME: al conectarse entrega la pantalla completa.
     struct Fake {
         size: (u32, u32),
+        /// De qué tamaño se pidió cada pantalla nueva.
+        asked: Arc<Mutex<Vec<NewSize>>>,
         running: Arc<AtomicUsize>,
     }
 
@@ -262,9 +364,14 @@ mod tests {
     }
 
     impl Connect for Fake {
-        fn connect(&self, shared: &Arc<Shared>) -> Result<Running, String> {
+        fn connect(
+            &self,
+            shared: &Arc<Shared>,
+            new_screen: Option<(u32, u32)>,
+        ) -> Result<Running, String> {
             self.running.fetch_add(1, Ordering::SeqCst);
-            shared.put_image(gray(100, self.size));
+            self.asked.lock().unwrap().push(new_screen);
+            shared.put_image(gray(100, new_screen.unwrap_or(self.size)));
             Ok(Box::new(Guard(self.running.clone())))
         }
     }
@@ -288,6 +395,7 @@ mod tests {
         let running = Arc::new(AtomicUsize::new(0));
         let fake = Fake {
             size: SIZE,
+            asked: Arc::default(),
             running: running.clone(),
         };
         let source = PortalSource::open(shared.clone(), Box::new(fake), None).unwrap();
@@ -345,6 +453,63 @@ mod tests {
         shared.set_locked(Witness::Lock, Some(false));
         assert!(is_new(source.next(0, SOON)));
         assert!(source.image().is_some());
+    }
+
+    #[test]
+    fn la_pantalla_nueva_mide_lo_que_la_del_receptor_y_vuelve_tras_un_bloqueo() {
+        let shared = Arc::new(Shared::default());
+        shared.set_locked(Witness::Lock, Some(false));
+        shared.set_locked(Witness::Shield, Some(false));
+        let running = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let fake = Fake {
+            size: SIZE,
+            asked: asked.clone(),
+            running: running.clone(),
+        };
+        let mut source = PortalSource::new_screen(shared.clone(), Box::new(fake), None).unwrap();
+        let count = || asked.lock().unwrap().len();
+        let lock = |locked| shared.set_locked(Witness::Lock, Some(locked));
+
+        // Sin receptor todavía no hay pantalla, tampoco después de un bloqueo.
+        lock(true);
+        shared.cut(0, "bloqueo");
+        lock(false);
+        shared.reopened();
+        assert!(source.ended().is_none());
+        assert_eq!(count(), 0);
+
+        // Aparece con el primero, de su tamaño aunque sea impar.
+        source.fit((1367, 769));
+        assert!(is_new(source.next(0, Duration::ZERO)));
+        assert_eq!(source.size(), (1366, 768));
+        source.discard();
+
+        // Vuelve el mismo: no cambia. Otro: se pide de su tamaño, sin imagen anterior.
+        source.fit((1367, 769));
+        assert!(is_new(source.next(0, Duration::ZERO)));
+        source.fit((1280, 720));
+        assert!(source.image().is_none());
+        assert!(is_new(source.next(0, Duration::ZERO)));
+        assert_eq!(source.size(), (1280, 720));
+        source.discard();
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+
+        // Se bloquea sin receptor: se crea otra vez al desbloquear y no se queda nada abierto.
+        let before = count();
+        lock(true);
+        shared.cut(1, "bloqueo");
+        assert!(source.ended().is_none());
+        assert_eq!(count(), before);
+        lock(false);
+        shared.reopened();
+        for _ in 0..3 {
+            assert!(source.ended().is_none());
+        }
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+        assert!(source.image().is_none());
+        let screens = [(1366, 768), (1366, 768), (1280, 720), (1280, 720)].map(Some);
+        assert_eq!(*asked.lock().unwrap(), screens);
     }
 
     #[test]

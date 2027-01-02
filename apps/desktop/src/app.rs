@@ -9,7 +9,7 @@ use serde::Deserialize;
 use sharedesktop_control::{
     Access, Command, Event, Launch, PairingCode, Program, QualityChange, Status,
 };
-use sharedesktop_security::{Peer, Permission, Store};
+use sharedesktop_security::{Capture, Peer, Permission, Store};
 use sharedesktop_settings::{
     Base, HZ_OPTIONS, ImageOverrides, ImageSettings, MBPS_RANGE, Quality, Settings, SettingsFile,
     Stage, Theme, feature,
@@ -48,11 +48,17 @@ pub struct Screen {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Offer {
     pub can_copy: bool,
+    /// Añadir una pantalla que solo se ve en el otro equipo.
+    pub can_extend: bool,
     /// `None` si la pantalla la elige la persona en el diálogo del sistema.
     pub screens: Option<Vec<Screen>>,
 }
 
 impl Offer {
+    pub(crate) fn has_desktop(&self) -> bool {
+        self.can_copy || self.can_extend
+    }
+
     pub(crate) fn is_chosen_by_system(&self) -> bool {
         self.can_copy && self.screens.is_none()
     }
@@ -66,11 +72,15 @@ pub enum Which {
     System(Ask),
 }
 
-/// La que se marque en el diálogo del sistema.
+/// Lo que necesita permiso en el diálogo del sistema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum Ask {
+    /// La pantalla que se marque ahí.
     #[serde(rename = "elegir")]
     Choose,
+    /// Una que no existía.
+    #[serde(rename = "nueva")]
+    New,
 }
 
 /// Lo que pide la página.
@@ -177,6 +187,10 @@ pub(crate) struct Encoder {
 pub(crate) struct Sharing {
     program: Program,
     pub what: String,
+    /// Es una pantalla nueva. Existe desde que se conecta el primer equipo.
+    pub is_new_screen: bool,
+    /// Lo que mide, si ya existe. Sigue aunque no haya nadie conectado.
+    pub screen: Option<(u32, u32)>,
     /// El diálogo del sistema está esperando una respuesta.
     pub is_asking: bool,
     /// Si el host puede mostrar la pantalla elegida.
@@ -390,15 +404,15 @@ impl App {
         self.store
             .as_ref()
             .ok_or("no se pudo abrir la carpeta de las claves")?
-            .forget_capture_permission()
+            .forget_capture_permissions()
             .map_err(|error| error.to_string())
     }
 
     /// Si hay un permiso para compartir sin que el sistema pregunte.
-    pub(crate) fn has_permission(&self) -> bool {
+    pub(crate) fn has_permission(&self, what: Capture) -> bool {
         self.store
             .as_ref()
-            .is_some_and(Store::has_capture_permission)
+            .is_some_and(|store| store.has_capture_permission(what))
     }
 
     /// Imagen de fondo guardada, lista para la página.
@@ -482,12 +496,16 @@ impl App {
                 launch = launch.arg("--pantalla").arg(number.to_string());
                 format!("la pantalla {number}")
             }
-            Some(Which::System(Ask::Choose)) => {
-                launch = launch.arg("--pantalla").arg("elegir");
+            Some(Which::System(ask)) => {
+                let (option, what) = match ask {
+                    Ask::Choose => ("elegir", "una pantalla"),
+                    Ask::New => ("nueva", "una pantalla nueva"),
+                };
+                launch = launch.arg("--pantalla").arg(option);
                 if self.settings.remember_permission {
                     launch = launch.arg("--recordar-permiso");
                 }
-                "una pantalla".into()
+                what.into()
             }
             None => {
                 launch = launch.arg("--resolucion").arg("1920x1080");
@@ -509,6 +527,8 @@ impl App {
         self.sharing = Some(Sharing {
             program,
             what,
+            is_new_screen: screen == Some(Which::System(Ask::New)),
+            screen: None,
             is_asking: matches!(screen, Some(Which::System(_))),
             access: Access::Open,
             address: None,
@@ -596,6 +616,9 @@ impl App {
                 alto,
                 hz,
             } => {
+                if sharing.is_new_screen {
+                    sharing.screen = Some((ancho, alto));
+                }
                 sharing.peer = Some(Connected {
                     name: nombre,
                     fingerprint: huella,
@@ -877,6 +900,7 @@ mod tests {
         for good in [
             r#"{"pide":"compartir","pantalla":2,"red":true,"emparejar":false}"#,
             r#"{"pide":"compartir","pantalla":"elegir","red":true,"emparejar":false}"#,
+            r#"{"pide":"compartir","pantalla":"nueva","red":true,"emparejar":false}"#,
         ] {
             assert!(parse(good).is_ok(), "{good}");
         }

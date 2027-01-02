@@ -3,7 +3,7 @@
 
 use std::{fs, path::PathBuf};
 
-use sharedesktop_security::{Permission, SecurityError, Store};
+use sharedesktop_security::{Capture, Permission, SecurityError, Store};
 
 fn folder(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -171,12 +171,17 @@ fn una_identidad_y_unos_equipos_ya_guardados_siguen_sirviendo() {
 fn el_permiso_de_captura_se_usa_una_sola_vez_y_se_puede_olvidar() {
     let dir = folder("permiso-de-captura");
     let store = Store::open(&dir).unwrap();
-    assert!(store.take_capture_permission().unwrap().is_none());
-    store.forget_capture_permission().unwrap();
+    assert!(
+        store
+            .take_capture_permission(Capture::Copy)
+            .unwrap()
+            .is_none()
+    );
+    store.forget_capture_permissions().unwrap();
 
-    store.save_capture_permission("uno").unwrap();
-    store.save_capture_permission("dos").unwrap();
-    assert!(store.has_capture_permission());
+    store.save_capture_permission(Capture::Copy, "uno").unwrap();
+    store.save_capture_permission(Capture::Copy, "dos").unwrap();
+    assert!(store.has_capture_permission(Capture::Copy));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -185,21 +190,46 @@ fn el_permiso_de_captura_se_usa_una_sola_vez_y_se_puede_olvidar() {
         assert_eq!(mode & 0o777, 0o600);
         // Si otros pudieron leerlo, no se usa.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(store.take_capture_permission().is_err());
+        assert!(store.take_capture_permission(Capture::Copy).is_err());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     assert_eq!(
-        store.take_capture_permission().unwrap().unwrap().as_str(),
+        store
+            .take_capture_permission(Capture::Copy)
+            .unwrap()
+            .unwrap()
+            .as_str(),
         "dos"
     );
-    assert!(store.take_capture_permission().unwrap().is_none());
+    assert!(
+        store
+            .take_capture_permission(Capture::Copy)
+            .unwrap()
+            .is_none()
+    );
 
     // Uno absurdo se descarta sin leerlo y no impide compartir.
-    store.save_capture_permission(&"x".repeat(5000)).unwrap();
-    assert!(store.take_capture_permission().unwrap().is_none());
-    assert!(!store.has_capture_permission());
+    store
+        .save_capture_permission(Capture::Copy, &"x".repeat(5000))
+        .unwrap();
+    assert!(
+        store
+            .take_capture_permission(Capture::Copy)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!store.has_capture_permission(Capture::Copy));
 
-    store.save_capture_permission("tres").unwrap();
-    store.forget_capture_permission().unwrap();
-    assert!(!store.has_capture_permission());
+    // Cada cosa tiene el suyo, y se olvidan juntos.
+    store
+        .save_capture_permission(Capture::Copy, "tres")
+        .unwrap();
+    assert!(!store.has_capture_permission(Capture::NewScreen));
+    store
+        .save_capture_permission(Capture::NewScreen, "cuatro")
+        .unwrap();
+    assert!(store.has_capture_permission(Capture::Copy));
+    store.forget_capture_permissions().unwrap();
+    assert!(!store.has_capture_permission(Capture::Copy));
+    assert!(!store.has_capture_permission(Capture::NewScreen));
 }

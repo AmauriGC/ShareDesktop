@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 use sharedesktop_control::Status;
-use sharedesktop_security::Permission;
+use sharedesktop_security::{Capture, Permission};
 use sharedesktop_settings::{
     Background, Base, Color, FEATURES, Font, HZ_OPTIONS, ImageSettings, Look, MAX_TRANSPARENCY,
     MBPS_RANGE, Menu, Motion, Quality, Resolution, Side, Spacing, System, contrast,
@@ -45,11 +45,13 @@ impl App {
                 })
             }).collect::<Vec<_>>(),
             // La imagen de prueba se puede enviar siempre.
-            "comparte_escritorio": self.offer.can_copy,
+            "comparte_escritorio": self.offer.has_desktop(),
+            "pantalla_nueva": self.offer.can_extend,
             "elige_sistema": self.offer.is_chosen_by_system(),
             "permiso": {
                 "recordar": self.settings.remember_permission,
-                "guardado": self.has_permission(),
+                "guardado": self.has_permission(Capture::Copy),
+                "guardado_nueva": self.has_permission(Capture::NewScreen),
             },
             "pantallas": self.offer.screens.iter().flatten().map(|screen| json!({
                 "numero": screen.number,
@@ -117,6 +119,11 @@ fn image(image: &ImageSettings) -> Value {
 fn sharing(sharing: &Sharing) -> Value {
     json!({
         "que": sharing.what,
+        "nueva": sharing.is_new_screen,
+        "pantalla": sharing.screen.map(|(width, height)| json!({
+            "ancho": width,
+            "alto": height,
+        })),
         "preguntando": sharing.is_asking,
         "acceso": sharing.access,
         "direccion": sharing.address,

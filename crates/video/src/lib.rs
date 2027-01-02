@@ -15,5 +15,5 @@ pub use openh264::{Content, KEYFRAME_INTERVAL, OpenH264Decoder, OpenH264Encoder,
 pub use pointer::{Compositor, Pointer, PointerPixel};
 pub use source::{
     Access, Captured, FrameSource, Kind, Screen, ScreenCapture, SourceError, Timing, Wanted,
-    video_size,
+    closest_size, video_size,
 };
