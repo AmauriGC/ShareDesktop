@@ -140,12 +140,13 @@ pub fn serve(
                     summary.weights,
                     summary.stages
                 ));
-                reporter.event(Event::Disconnected {
-                    motivo: summary.reason.clone(),
-                });
+                // El motivo saldrá como error, porque el host termina. Una vez basta.
                 if summary.source_ended {
                     return Err(TransportError::Internal(summary.reason));
                 }
+                reporter.event(Event::Disconnected {
+                    motivo: summary.reason.clone(),
+                });
             }
             Err(error) => {
                 if !reporter.is_control() {
