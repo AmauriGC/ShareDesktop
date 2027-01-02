@@ -5,10 +5,12 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::Instant,
 };
 
+use sharedesktop_protocol::DisplayMode;
 use sharedesktop_security::Store;
 use sharedesktop_transport::TransportError;
 use softbuffer::{Context, Surface};
@@ -18,6 +20,7 @@ use winit::{
     event::{ElementState, KeyEvent, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::{Key, NamedKey},
+    monitor::MonitorHandle,
     window::{Fullscreen, Window, WindowId},
 };
 
@@ -28,7 +31,7 @@ use crate::{
     icon,
     latest::{Image, Latest},
     scale::Scaler,
-    session::{Session, run_session},
+    session::{Session, UNKNOWN_SCREEN, run_session},
     stats::{SharedWindow, Stage, Summary},
 };
 
@@ -53,6 +56,9 @@ pub fn run_windowed(
     let latest = Arc::new(Latest::default());
     let stats = SharedWindow::default();
 
+    // La pantalla solo se puede consultar con el bucle en marcha, y el host necesita su
+    // tamaño al saludar: la sesión espera a saberlo.
+    let (found_screen, screen) = mpsc::channel();
     let session = {
         let proxy = event_loop.create_proxy();
         let (stop, latest, stats) = (Arc::clone(&stop), Arc::clone(&latest), stats.clone());
@@ -60,10 +66,12 @@ pub fn run_windowed(
         std::thread::Builder::new()
             .name("sesion".into())
             .spawn(move || {
+                let screen = options.screen_or(screen.recv().unwrap_or(UNKNOWN_SCREEN));
                 let result = run_session(
                     addr,
                     &store,
                     &options,
+                    screen,
                     &stats,
                     &stop,
                     |session, confirmations| {
@@ -81,6 +89,7 @@ pub fn run_windowed(
     };
 
     let mut app = App {
+        found_screen: Some(found_screen),
         latest,
         stats,
         view: None,
@@ -90,6 +99,7 @@ pub fn run_windowed(
     let result = event_loop.run_app(&mut app);
     // La ventana desaparece ya, sin esperar a que la sesión se despida.
     app.view = None;
+    app.found_screen = None;
     stop.store(true, Ordering::Relaxed);
     let summary = session
         .join()
@@ -111,6 +121,8 @@ fn send(proxy: &EventLoopProxy<Event>, event: Event) {
 }
 
 struct App {
+    /// Para decirle a la sesión cómo es la pantalla, una sola vez.
+    found_screen: Option<mpsc::Sender<DisplayMode>>,
     latest: Arc<Latest>,
     stats: SharedWindow,
     view: Option<View>,
@@ -128,7 +140,12 @@ struct View {
 }
 
 impl ApplicationHandler<Event> for App {
-    fn resumed(&mut self, _: &ActiveEventLoop) {}
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(found_screen) = self.found_screen.take() {
+            // Si falla es que la sesión ya terminó.
+            let _ = found_screen.send(screen(event_loop));
+        }
+    }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
@@ -198,10 +215,7 @@ impl View {
         confirmations: Confirmations,
         options: &Options,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let screen = event_loop
-            .primary_monitor()
-            .or_else(|| event_loop.available_monitors().next())
-            .map(|monitor| monitor.size());
+        let screen = monitor(event_loop).map(|monitor| monitor.size());
         // En píxeles físicos: el escalado de Windows agrandaría la imagen.
         let size = initial_size((mode.width.into(), mode.height.into()), screen);
         let attributes = Window::default_attributes()
@@ -289,6 +303,36 @@ impl View {
     }
 }
 
+/// La pantalla donde se abrirá la ventana.
+fn monitor(event_loop: &ActiveEventLoop) -> Option<MonitorHandle> {
+    event_loop
+        .primary_monitor()
+        .or_else(|| event_loop.available_monitors().next())
+}
+
+/// Cómo es, en píxeles físicos.
+fn screen(event_loop: &ActiveEventLoop) -> DisplayMode {
+    monitor(event_loop).map_or(UNKNOWN_SCREEN, |monitor| {
+        display_mode(monitor.size(), monitor.refresh_rate_millihertz())
+    })
+}
+
+fn display_mode(size: PhysicalSize<u32>, refresh_mhz: Option<u32>) -> DisplayMode {
+    let side = |side: u32| u16::try_from(side).ok().filter(|&side| side > 0);
+    let (Some(width), Some(height)) = (side(size.width), side(size.height)) else {
+        return UNKNOWN_SCREEN;
+    };
+    // Una de 59,94 Hz cuenta como de 60: así no se pierde un cuadro de vez en cuando.
+    let refresh_mhz = refresh_mhz
+        .map(|mhz| mhz.saturating_add(500) / 1000 * 1000)
+        .filter(|mhz| (1_000..=1_000_000).contains(mhz));
+    DisplayMode {
+        width,
+        height,
+        refresh_mhz: refresh_mhz.unwrap_or(UNKNOWN_SCREEN.refresh_mhz),
+    }
+}
+
 /// El nombre viene del otro equipo: se acorta y se le quita lo que no se puede mostrar.
 fn title(name: &str, is_test_image: bool) -> String {
     const MAX_CHARS: usize = 60;
@@ -338,6 +382,21 @@ mod tests {
         assert_eq!(title(" \n\0", false), "Pantalla de otro equipo");
         assert_eq!(title("a\u{1b}b\0", false), "Pantalla de ab");
         assert_eq!(title(&"ñ".repeat(200), false).chars().count(), 72);
+    }
+
+    #[test]
+    fn lo_que_se_dice_de_la_pantalla() {
+        let mode = |width, height, mhz| {
+            let mode = display_mode(PhysicalSize::new(width, height), mhz);
+            (mode.width, mode.height, mode.refresh_mhz)
+        };
+        assert_eq!(mode(1366, 768, Some(59_940)), (1366, 768, 60_000));
+        assert_eq!(mode(2560, 1600, Some(144_003)), (2560, 1600, 144_000));
+        assert_eq!(mode(1280, 720, None), (1280, 720, 60_000));
+        assert_eq!(mode(1280, 720, Some(0)), (1280, 720, 60_000));
+        assert_eq!(mode(1280, 720, Some(u32::MAX)), (1280, 720, 60_000));
+        assert_eq!(mode(0, 720, Some(60_000)), (1920, 1080, 60_000));
+        assert_eq!(mode(70_000, 720, None), (1920, 1080, 60_000));
     }
 
     #[test]

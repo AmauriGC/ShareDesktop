@@ -24,8 +24,8 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(1);
 /// Tiempo máximo que tarda en notarse que se cerró la ventana.
 const STOP_INTERVAL: Duration = Duration::from_millis(50);
 
-/// El host decide la resolución; de aquí solo respeta la frecuencia.
-const REQUESTED_MODE: DisplayMode = DisplayMode {
+/// Lo que se dice de la pantalla propia si no se sabe.
+pub const UNKNOWN_SCREEN: DisplayMode = DisplayMode {
     width: 1920,
     height: 1080,
     refresh_mhz: 60_000,
@@ -42,12 +42,14 @@ pub struct Session {
     pub same_computer: bool,
 }
 
-/// Conexión completa con el host. Termina al cumplirse el tiempo, cuando `stop`
+/// Conexión completa con el host. `screen` es la pantalla de aquí: una pantalla nueva del
+/// host toma su tamaño, y las demás solo respetan su frecuencia. Termina al cumplirse el tiempo, cuando `stop`
 /// es verdadero o cuando el host se despide.
 pub fn run_session(
     addr: SocketAddr,
     store: &Store,
     options: &Options,
+    screen: DisplayMode,
     stats: &SharedWindow,
     stop: &AtomicBool,
     make_output: impl FnOnce(Session, &Confirmations) -> Option<Output>,
@@ -58,7 +60,7 @@ pub fn run_session(
     let Accepted {
         mode,
         is_test_image,
-    } = client_handshake(&mut transport, computer_name(), REQUESTED_MODE)?;
+    } = client_handshake(&mut transport, computer_name(), screen)?;
     options.reporter.console(&format!(
         "Conectado: {}x{} a {} mHz",
         mode.width, mode.height, mode.refresh_mhz

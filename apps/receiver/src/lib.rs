@@ -19,6 +19,7 @@ use std::{
 };
 
 use sharedesktop_control::{Controls, Reporter};
+use sharedesktop_protocol::DisplayMode;
 use sharedesktop_security::Store;
 use sharedesktop_transport::{DEFAULT_PORT, TransportError};
 
@@ -36,16 +37,29 @@ pub struct Options {
     pub duration: Option<Duration>,
     /// La ventana ocupa toda la pantalla al abrirse.
     pub fullscreen: bool,
+    /// Lo que mide la pantalla de aquí. Sin valor, lo dice el sistema.
+    pub screen: Option<(u16, u16)>,
     /// Adónde van los mensajes.
     pub reporter: Reporter,
     /// Órdenes de quien controla el programa.
     pub controls: Controls,
 }
 
+impl Options {
+    fn screen_or(&self, detected: DisplayMode) -> DisplayMode {
+        let (width, height) = self.screen.unwrap_or((detected.width, detected.height));
+        DisplayMode {
+            width,
+            height,
+            ..detected
+        }
+    }
+}
+
 /// Recibe y decodifica sin abrir ventana. Sirve para pruebas y mediciones.
 pub fn run(addr: SocketAddr, store: &Store, options: &Options) -> Result<Summary, TransportError> {
     let stop = AtomicBool::new(false);
-    session::run_session(addr, store, options, &Default::default(), &stop, |_, _| {
-        None
-    })
+    let stats = Default::default();
+    let screen = options.screen_or(session::UNKNOWN_SCREEN);
+    session::run_session(addr, store, options, screen, &stats, &stop, |_, _| None)
 }
