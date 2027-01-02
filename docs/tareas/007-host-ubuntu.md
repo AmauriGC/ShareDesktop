@@ -1,6 +1,6 @@
 # 007 - Compartir desde Ubuntu
 
-- Estado: en curso
+- Estado: en revisión
 - Rama: `feat/host-ubuntu` la A, ya en `main`; `feat/pantalla-ubuntu` la B
 - Depende de: 006
 
@@ -112,9 +112,9 @@ Las demás están en [el plan](007-plan.md), con los fallos que salieron contra 
 
 | Comprobación | Resultado |
 |---|---|
-| fmt, clippy y pruebas en la laptop Ubuntu | Sin errores: 227 pasan y 2 omitidas |
-| CI, Windows y Ubuntu | En verde en el commit `0e87622` |
-| Paquetes | En verde en `0e87622`, con el borrador privado «Prueba 13». El intento anterior falló en Windows por una prueba intermitente: su receptor cerraba sin esperar al host. Se corrigió la prueba; la causa encaja, pero no se pudo reproducir en Linux. Se instala y se usa en Ubuntu 24.04 y 26.04 limpios y en Arch; Ubuntu 22.04 lo rechaza |
+| fmt, clippy y pruebas en la laptop Ubuntu | Sin errores: 233 pasan y 2 omitidas |
+| CI, Windows y Ubuntu | En verde en el commit `ef9f660` |
+| Paquetes | En verde en `ef9f660`, con el borrador privado «Prueba 14». Antes de la Prueba 13 un intento falló en Windows por una prueba intermitente: su receptor cerraba sin esperar al host. Se corrigió la prueba; la causa encaja, pero no se pudo reproducir en Linux. Se instala y se usa en Ubuntu 24.04 y 26.04 limpios y en Arch; Ubuntu 22.04 lo rechaza |
 | Captura, cursor, reconexión, bloqueo, permiso retirado y diálogo, con GNOME 50.1 aislado | Bien. Cifras en el plan |
 | Dos pantallas con el cursor incluido, con GNOME 50.1 aislado | 12 arranques de 12 con imagen |
 | Bloquear y retirar el permiso, en la sesión real del usuario y con Windows | Bien, con la Prueba 13 |
