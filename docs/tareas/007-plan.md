@@ -87,7 +87,7 @@ Empieza cuando el usuario haya probado la A.
 2. El permiso se pide al pulsar Empezar. La pantalla aparece cuando se conecta el receptor, porque antes no se sabe su tamaño.
 3. Si el receptor se va, la pantalla **se queda** hasta detener. Así no hay otro diálogo al reconectar ni se mueven las ventanas por un corte de Wi-Fi. Si vuelve otro de distinto tamaño, se renegocia.
 4. Al detener, cerrar o morir el host desaparece sola: el portal cierra la sesión de quien se desconecta.
-   - **Al bloquear quizá también desaparezca**: la crea la misma sesión que GNOME cierra. Habría que crearla de nuevo al desbloquear, con el tamaño del receptor, y las ventanas que tenía pasarían a la otra pantalla. Hay que probar si GNOME las devuelve. El permiso guardado admite pantallas nuevas según el código del portal; no está comprobado. Es lo primero que se mira en la B.
+   - **Al bloquear también desaparece**, y hay que crearla de nuevo al desbloquear. [Comprobado](#parte-b-comprobaciones-contra-un-gnome-aislado).
 5. Lados impares se reducen un píxel, porque I420 los exige pares. La frecuencia no pasa de 60.
 6. Prueba de que no se escala: una imagen con líneas de un píxel, comparada con lo que dibuja `Scaler` a tamaño 1:1.
 
@@ -309,3 +309,25 @@ Por el usuario, al copiar a 1920x1080 con una animación a 60. Imágenes por seg
 ### Repetición con el modo 2
 
 GNOME 50.1 aislado con dos pantallas, de 1920x1080 y 1280x720: 12 arranques en tres sesiones, 6 en cada pantalla, y **los 12 recibieron imagen al momento**. También bloquear, elegir la otra pantalla y reconectar, que antes salía en negro.
+
+## Parte B: comprobaciones contra un GNOME aislado
+
+GNOME 50.1 aislado, con una pantalla de 1920x1080, su portal, su diálogo y el receptor en el mismo equipo. Como en la A, una extensión de prueba hace la llamada que corta las capturas al bloquear.
+
+**Al bloquear, GNOME quita la pantalla nueva** y sus ventanas pasan a la principal. Al desbloquear no vuelve sola: la crea otra vez el host, con el permiso anterior.
+
+| Caso | Resultado |
+|---|---|
+| Sin receptor todavía | No hay pantalla |
+| Se conecta uno de 1366x768 | Aparece una de 1366x768 |
+| Bloquear y desbloquear con el receptor conectado | Vuelve del mismo tamaño, sin diálogo y sin desconectar |
+| Se va el receptor | La pantalla y su ventana siguen ahí, con la captura cerrada |
+| Vuelve otro de 1600x900 | La misma pantalla cambia a 1600x900 y conserva su ventana |
+| Bloquear y desbloquear sin receptor | Vuelve igual, sin diálogo |
+| Detener, matar el host o retirar el permiso | Desaparece y la ventana pasa a la principal |
+| Cursor | Se ve en el receptor solo si está en la pantalla nueva |
+| «Recordar» | La siguiente vez no pregunta. Su permiso no se mezcla con el de copiar |
+
+**Las ventanas no vuelven solas tras desbloquear**: en los dos bloqueos probados se quedaron en la principal y hay que arrastrarlas otra vez. GNOME da a cada pantalla creada un número de serie distinto, así que no la reconoce como la anterior. Falta verlo en la sesión real.
+
+Sin receptor, al desbloquear se abre la captura solo hasta que llega una imagen, que no se guarda: es la única forma de crear la pantalla.

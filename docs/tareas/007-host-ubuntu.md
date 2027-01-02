@@ -1,7 +1,7 @@
 # 007 - Compartir desde Ubuntu
 
 - Estado: en curso
-- Rama: `feat/host-ubuntu`
+- Rama: `feat/host-ubuntu` la A, ya en `main`; `feat/pantalla-ubuntu` la B
 - Depende de: 006
 
 ## Objetivo
@@ -67,7 +67,9 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 
 ## Informe
 
-**Parte A, copiar una pantalla.** La B y la C no se han empezado. El usuario la vio en Windows con la Prueba 11: imagen, colores y cursor bien. Con la Prueba 13 confirmó en su sesión real el bloqueo y retirar el permiso. Falta cancelar el diálogo en su sesión y medir con texto y con video, así que los otros dos criterios de la A siguen sin marcar.
+**Parte A, copiar una pantalla: en `main`. Parte B, pantalla nueva: hecha, falta que el usuario la pruebe en su sesión.** La C no se ha empezado.
+
+En la A, el usuario la vio en Windows con la Prueba 11: imagen, colores y cursor bien. Con la Prueba 13 confirmó en su sesión real el bloqueo y retirar el permiso. Falta cancelar el diálogo en su sesión y medir con texto y con video, así que los otros dos criterios de la A siguen sin marcar.
 
 ### Qué se hizo
 
@@ -76,6 +78,10 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 - **Permiso**: se pide al pulsar Empezar, antes de emparejar. Cancelar avisa y vuelve a Inicio. Recordarlo está apagado al inicio y se puede olvidar.
 - **Aplicación**: en Ubuntu ofrece «Copiar una pantalla» si el portal la ofrece. Si no, sigue «Probar la conexión».
 - **Estado y resumen del host** separan lo que entrega el sistema de lo que se envía, y la captura de la codificación.
+- **Pantalla nueva**: mide lo que la del receptor, aparece al conectarse, sigue si se va y se quita al detener. Tras un bloqueo se crea otra vez, sin diálogo.
+- El receptor lee su pantalla antes de conectarse y envía su tamaño y frecuencia reales. Un host que copia no usa el tamaño.
+- Inicio ofrece «Copiar una pantalla» y «Pantalla nueva» con su explicación. Mientras la nueva exista, el aviso con **Detener** está siempre a la vista, también sin nadie conectado.
+- Retirar el permiso da un solo aviso con el motivo.
 - Receptor en el mismo equipo: avisa del túnel de espejos.
 - Paquetes, `README.md`, `CONTRIBUTING.md` y `ARQUITECTURA.md` al día.
 
@@ -93,7 +99,7 @@ GitHub y WSL no tienen un GNOME con sesión gráfica, así que lo importante se 
 
 - **Sin receptor se cierra la captura**, en vez de dejarla abierta e ignorarla. Gasta menos y al reabrir GNOME manda la pantalla entera.
 - **El fin se vigila por dos vías**, el portal y el nodo de PipeWire: el estado del flujo no lo avisa.
-- `fit` y la pantalla nueva de los traits quedan para la parte B: ahora no los usaría nadie.
+- El permiso de la pantalla nueva y el de copiar se guardan por separado: el de una forma no sirve para la otra. «Olvidar» borra los dos.
 
 ### Complicaciones
 
@@ -112,7 +118,9 @@ Las demás están en [el plan](007-plan.md), con los fallos que salieron contra 
 | Captura, cursor, reconexión, bloqueo, permiso retirado y diálogo, con GNOME 50.1 aislado | Bien. Cifras en el plan |
 | Dos pantallas con el cursor incluido, con GNOME 50.1 aislado | 12 arranques de 12 con imagen |
 | Bloquear y retirar el permiso, en la sesión real del usuario y con Windows | Bien, con la Prueba 13 |
-| `AvailableSourceTypes` en la sesión real | Ofrece copiar |
+| Pantalla nueva con GNOME 50.1 aislado: tamaño, bloqueo, reconexión, cursor, detener, matar el host y retirar | Bien. [Detalle](007-plan.md#parte-b-comprobaciones-contra-un-gnome-aislado) |
+| Líneas de un píxel a pantalla completa | Enteras, también en pantallas de lados impares. Prueba automática de lo que dibuja el receptor |
+| `AvailableSourceTypes` en la sesión real | Ofrece las dos formas |
 
 **Los 60 Hz no se cumplen al copiar**: 40 a 44 imágenes por segundo, medidas por el usuario. Aceptado por ahora por el planificador. En el GNOME aislado salieron 40, sin códec ni red.
 
@@ -123,12 +131,12 @@ Las demás están en [el plan](007-plan.md), con los fallos que salieron contra 
 - En la sesión real: cancelar, recordar y los milisegundos del negro al bloquear.
 - Texto y video en Windows, con las etapas completas a 1920x1080.
 - Cambiar la resolución mientras se comparte: solo con pruebas automáticas y eligiendo otra pantalla en el GNOME aislado.
+- La pantalla nueva en la sesión real y con Windows: crearla, arrastrar una ventana, bloquear, detener y verla a pantalla completa. Hasta ahora, solo en el GNOME aislado con el receptor en el mismo equipo.
 - Arch, y GNOME 46 de Ubuntu 24.04. Ahí el paquete se instala, pero no hay sesión gráfica donde compartir.
 
 ### Pendientes, dudas e ideas
 
 - Falta la tabla COMPARACIÓN completa en el plan: solo llegaron las cifras de la decisión.
 - Parte C: revisar si el limitador de Mutter descarta cuadros, antes de culpar a la lectura de la GPU.
-- Dos avisos con el mismo motivo al retirar el permiso: dejar uno. Va en la parte B.
-- Parte B: la pantalla nueva quizá desaparezca al bloquear y haya que crearla de nuevo.
+- Tras un bloqueo, las ventanas que estaban en la pantalla nueva se quedan en la principal.
 - DMA-BUF y VA-API se valoran juntos en la parte C.

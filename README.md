@@ -10,10 +10,11 @@ Muestra en un equipo la pantalla de otro que está en la misma red. Las conexion
 |---|---|---|---|
 | Ver la pantalla de otro equipo | Sí | Sí | Sin probar en un equipo real |
 | Compartir su pantalla | Sí | Sí, con GNOME en Wayland | Solo con GNOME en Wayland, sin probar |
+| Añadir una pantalla nueva que se ve en el otro equipo | Todavía no | Sí, con GNOME en Wayland | Solo con GNOME en Wayland, sin probar |
 
 Todavía no hace nada de esto:
 
-- Añadir una pantalla nueva: por ahora copia la que ya tienes.
+- Añadir una pantalla nueva desde Windows: ahí, por ahora, copia la que ya tienes.
 - Teclado, ratón, tacto, portapapeles o sonido del otro equipo.
 - Android.
 - Actualizarse solo, abrirse al iniciar el equipo o quedarse en la bandeja.
@@ -61,7 +62,7 @@ Compara el resultado con la línea de `SHA256SUMS`:
 
 Los dos deben estar en la misma red. Solo se hace una vez.
 
-1. En el que comparte: **Inicio**, **Compartir mi escritorio**, elige la pantalla y **Mi red**, y pulsa **Empezar y emparejar otro equipo**. Aparecen una dirección y un código de 6 dígitos. En Ubuntu la pantalla se elige en el diálogo del sistema, que sale al empezar; en un escritorio que no sea GNOME el botón es **Probar la conexión** y solo envía una imagen de prueba.
+1. En el que comparte: **Inicio**, **Compartir mi escritorio**, elige la pantalla y **Mi red**, y pulsa **Empezar y emparejar otro equipo**. Aparecen una dirección y un código de 6 dígitos. En Ubuntu eliges **Copiar una pantalla** o **Pantalla nueva**, y el permiso se da en el diálogo del sistema, que sale al empezar; en un escritorio que no sea GNOME el botón es **Probar la conexión** y solo envía una imagen de prueba.
 2. En el otro: **Inicio**, **Usar como pantalla**, escribe la dirección y después el código.
 
 El código dura 2 minutos. Las siguientes veces basta con elegir el equipo en la lista. Para dejar de confiar en uno, olvídalo en esa misma lista.
